@@ -1,294 +1,661 @@
 import * as THREE from 'three';
 import { AppMode, EngineContext } from '../core/types';
-import { SIMPLEX_NOISE_GLSL } from '../shaders/noise.glsl';
 
 type RealmId = 'cyberpunk' | 'witcher' | 'rdr2';
+type WitcherTab = 'menu' | 'inventory' | 'signs';
+type RdrTab = 'pause' | 'map' | 'player';
+
+interface WitcherItem {
+  id: string;
+  name: string;
+  slot: 'silver' | 'steel' | 'armor' | 'potion' | 'glyph';
+  rarity: 'relic' | 'master' | 'magic';
+  icon: string;
+  statLabel: string;
+  silverDps?: number;
+  steelDps?: number;
+  armor?: number;
+  signPct?: number;
+  heal?: number;
+}
+
+const WITCHER_ITEMS: WitcherItem[] = [
+  { id: 'aerondight', name: 'AERONDIGHT', slot: 'silver', rarity: 'relic', icon: '⚔️', statLabel: '955 DPS', silverDps: 955 },
+  { id: 'gesheft', name: 'GESHEFT SILVER', slot: 'silver', rarity: 'master', icon: '🗡️', statLabel: '840 DPS', silverDps: 840 },
+  { id: 'toussaint-steel', name: 'TOUSSAINT STEEL', slot: 'steel', rarity: 'relic', icon: '⚔️', statLabel: '730 DPS', steelDps: 730 },
+  { id: 'viper-steel', name: 'VIPER VENOMOUS', slot: 'steel', rarity: 'magic', icon: '🗡️', statLabel: '645 DPS', steelDps: 645 },
+  { id: 'wolven-armor', name: 'GM WOLVEN ARMOR', slot: 'armor', rarity: 'master', icon: '🛡️', statLabel: '298 ARM', armor: 298 },
+  { id: 'manticore-armor', name: 'MANTICORE JACKET', slot: 'armor', rarity: 'relic', icon: '🧥', statLabel: '260 ARM', armor: 260, signPct: 20 },
+  { id: 'igni-glyph', name: 'GREATER IGNI GLYPH', slot: 'glyph', rarity: 'magic', icon: '🔥', statLabel: '+50% SIGN', signPct: 50 },
+  { id: 'quen-glyph', name: 'GREATER QUEN GLYPH', slot: 'glyph', rarity: 'magic', icon: '🟡', statLabel: '+35% SIGN', signPct: 35, armor: 40 },
+  { id: 'swallow', name: 'SWALLOW POTION', slot: 'potion', rarity: 'magic', icon: '🧪', statLabel: '+800 VIT', heal: 800 },
+  { id: 'thunderbolt', name: 'THUNDERBOLT', slot: 'potion', rarity: 'master', icon: '⚡', statLabel: '+120 DPS', silverDps: 120, steelDps: 120 },
+];
 
 export class RealmsMode implements AppMode {
   public readonly id = 'realms' as const;
   public readonly label = 'TRIBUTE // REALMS';
 
-  private group = new THREE.Group();
-  private monolithMat!: THREE.ShaderMaterial;
-  private sigilRing!: THREE.Mesh;
-  private particles!: THREE.Points;
-  private particleSpeeds!: Float32Array;
-  private keyLight!: THREE.PointLight;
-  private fillLight!: THREE.PointLight;
+  private activeRealm: RealmId = 'witcher';
 
-  private activeRealm: RealmId = 'cyberpunk';
+  // Cyberpunk interactive state
+  private cpRam = 24;
+  private cpSandevistan = false;
+  private cpBuffer: string[] = [];
+  private cpTargetSeq = ['BD', '55', 'E9'];
+  private cpMatrix = [
+    ['1C', 'BD', '55', 'E9'],
+    ['55', '1C', 'E9', '7A'],
+    ['E9', '7A', 'BD', '55'],
+    ['7A', '55', '1C', 'BD'],
+  ];
+  private cpLog = '> SYSTEM READY. CLICK MATRIX HEX CODES [BD -> 55 -> E9] OR UPLOAD QUICKHACK.';
+
+  // Witcher 3 interactive state (matching screenshots)
+  private w3Tab: WitcherTab = 'inventory';
+  private w3SilverId = 'aerondight';
+  private w3SteelId = 'toussaint-steel';
+  private w3ArmorId = 'wolven-armor';
+  private w3GlyphId = 'igni-glyph';
+  private w3Vitality = 4680;
+  private w3MaxVitality = 5480;
+  private w3BonusDps = 0;
+  private activeSign = 'IGNI';
+
+  // RDR2 interactive state (matching screenshots)
+  private rdrTab: RdrTab = 'map';
+  private rdrSelectedLoc = 'VALENTINE';
+  private rdrCash = 1599.4;
+  private rdrHonor = 72; // 0 (Outlaw) .. 100 (High Honor)
+  private rdrHealth = 88;
+  private rdrStamina = 94;
+  private deadEyeActive = false;
+  private deadEyeMarks = 0;
 
   public init(ctx: EngineContext): void {
-    ctx.camera.fov = 52;
-    ctx.camera.updateProjectionMatrix();
-    ctx.camera.position.set(0, 1.0, 5.4);
+    ctx.scene.background = new THREE.Color(0x050608);
+    ctx.scene.fog = null;
+    this.activeRealm = 'witcher';
+    this.w3Tab = 'inventory';
+    this.render(ctx);
+  }
 
-    // Lights
-    const ambient = new THREE.AmbientLight(0x1a1a24, 1.2);
-    this.keyLight = new THREE.PointLight(0xff0055, 16, 16);
-    this.keyLight.position.set(2.5, 2.2, 2.5);
-    this.fillLight = new THREE.PointLight(0x00eaff, 14, 16);
-    this.fillLight.position.set(-2.5, -0.5, 2.0);
-    this.group.add(ambient, this.keyLight, this.fillLight);
+  private render(ctx: EngineContext): void {
+    ctx.audio.setRealmAmbience(this.activeRealm);
 
-    // Central Realm Artifact (Shader-driven)
-    const geo = new THREE.OctahedronGeometry(1.35, 5);
-    this.monolithMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uRealm: { value: 0 }, // 0: cyberpunk, 1: witcher, 2: rdr2
-      },
-      vertexShader: /* glsl */ `
-        ${SIMPLEX_NOISE_GLSL}
-        uniform float uTime;
-        uniform int uRealm;
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        varying float vNoise;
-
-        void main() {
-          vec3 p = position;
-          float freq = uRealm == 0 ? 3.2 : (uRealm == 1 ? 1.8 : 1.1);
-          float amp = uRealm == 0 ? 0.18 : (uRealm == 1 ? 0.24 : 0.12);
-          float n = fbm(p * freq + vec3(0.0, uTime * 0.35, uTime * 0.2));
-          vNoise = n;
-          vec3 displaced = p + normal * (n * amp);
-          vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
-          vWorldPos = worldPos.xyz;
-          vNormal = normalize(mat3(modelMatrix) * normal);
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform int uRealm;
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        varying float vNoise;
-
-        void main() {
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          float fresnel = pow(1.0 - max(dot(normalize(vNormal), V), 0.0), 2.8);
-
-          vec3 col = vec3(0.0);
-          if (uRealm == 0) {
-            // Night City / Blackwall
-            float grid = step(0.86, fract(vWorldPos.y * 7.0 - uTime * 2.5));
-            vec3 red = vec3(1.0, 0.08, 0.28);
-            vec3 cyan = vec3(0.0, 0.94, 1.0);
-            col = mix(vec3(0.03, 0.02, 0.06), red, fresnel * 0.9 + grid * 0.5);
-            col += cyan * max(0.0, vNoise) * 0.55;
-          } else if (uRealm == 1) {
-            // Kaer Morhen / Igni & Quen
-            vec3 ember = vec3(1.0, 0.38, 0.05);
-            vec3 frost = vec3(0.25, 0.65, 1.0);
-            float heat = smoothstep(-0.1, 0.45, vNoise);
-            col = mix(vec3(0.05, 0.06, 0.09), frost, fresnel * 0.7);
-            col += ember * heat * 1.15;
-          } else {
-            // New Hanover / Dead Eye Sunset
-            vec3 gold = vec3(0.98, 0.62, 0.22);
-            vec3 crimson = vec3(0.75, 0.18, 0.08);
-            col = mix(vec3(0.08, 0.04, 0.02), gold, fresnel * 0.85);
-            col += crimson * smoothstep(0.0, 0.5, vNoise) * 0.6;
-          }
-
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-
-    const monolith = new THREE.Mesh(geo, this.monolithMat);
-    monolith.position.y = 0.2;
-    this.group.add(monolith);
-
-    // Runic / Tactical Sigil Ring
-    const ringGeo = new THREE.TorusGeometry(2.15, 0.015, 12, 96);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xff0055,
-      transparent: true,
-      opacity: 0.75,
-    });
-    this.sigilRing = new THREE.Mesh(ringGeo, ringMat);
-    this.sigilRing.position.y = 0.2;
-    this.group.add(this.sigilRing);
-
-    // Atmospheric Particles (Rain / Embers / Dust Motes)
-    const count = 1800;
-    const pos = new Float32Array(count * 3);
-    this.particleSpeeds = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 14;
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 9;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 10;
-      this.particleSpeeds[i] = 0.5 + Math.random() * 1.2;
+    if (this.activeRealm === 'cyberpunk') {
+      ctx.setPostFX({
+        chromaticAberration: this.cpSandevistan ? 0.0055 : 0.0022,
+        vignette: 0.35,
+        filmGrain: 0.03,
+        glitchIntensity: 0.08,
+        scanlineIntensity: 0.4,
+        amberTint: 0,
+        bloomStrength: 0.2,
+      });
+    } else if (this.activeRealm === 'witcher') {
+      ctx.setPostFX({
+        chromaticAberration: 0,
+        vignette: 0.46,
+        filmGrain: 0.025,
+        glitchIntensity: 0,
+        scanlineIntensity: 0,
+        amberTint: 0.06,
+        bloomStrength: 0.18,
+      });
+    } else {
+      ctx.setPostFX({
+        chromaticAberration: 0,
+        vignette: this.deadEyeActive ? 0.72 : 0.45,
+        filmGrain: 0.06,
+        glitchIntensity: 0,
+        scanlineIntensity: 0,
+        amberTint: this.deadEyeActive ? 0.75 : 0.25,
+        bloomStrength: 0.15,
+      });
     }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pMat = new THREE.PointsMaterial({
-      color: 0xff2e63,
-      size: 0.04,
-      transparent: true,
-      opacity: 0.8,
-      blending: THREE.AdditiveBlending,
-    });
-    this.particles = new THREE.Points(pGeo, pMat);
-    this.group.add(this.particles);
 
-    ctx.scene.add(this.group);
-
-    // Mount Realms HUD
     ctx.hudContainer.innerHTML = `
-      <div class="realms-hud">
-        <div class="realms-switcher" id="realms-switcher">
-          <button class="realm-btn active" data-realm="cyberpunk" type="button">
-            <span class="r-tag">REALM 01</span>
-            <strong>NIGHT CITY</strong>
-            <small>Cyberpunk 2077 // Blackwall</small>
-          </button>
-          <button class="realm-btn" data-realm="witcher" type="button">
-            <span class="r-tag">REALM 02</span>
-            <strong>KAER MORHEN</strong>
-            <small>The Witcher 3 // Sign of Igni</small>
-          </button>
-          <button class="realm-btn" data-realm="rdr2" type="button">
-            <span class="r-tag">REALM 03</span>
-            <strong>NEW HANOVER</strong>
-            <small>RDR2 // Dead Eye 35mm</small>
-          </button>
+      <div class="realms-2d-root theme-${this.activeRealm} ${this.deadEyeActive ? 'deadeye-on' : ''} ${this.cpSandevistan ? 'sandy-on' : ''}">
+        <div class="realm-stage">
+          ${this.renderRealmContent()}
         </div>
 
-        <div class="realm-quote" id="realm-quote">
-          "WAKE THE F*** UP, SAMURAI. WE HAVE A CITY TO BURN."
-        </div>
+        <nav class="realms-dock">
+          <button class="r-tab ${this.activeRealm === 'cyberpunk' ? 'active' : ''}" data-realm="cyberpunk" type="button">
+            <small>01 // 2077</small>
+            <strong>NIGHT CITY</strong>
+          </button>
+          <button class="r-tab ${this.activeRealm === 'witcher' ? 'active' : ''}" data-realm="witcher" type="button">
+            <small>02 // KAER MORHEN</small>
+            <strong>THE WITCHER 3</strong>
+          </button>
+          <button class="r-tab ${this.activeRealm === 'rdr2' ? 'active' : ''}" data-realm="rdr2" type="button">
+            <small>03 // 1899</small>
+            <strong>NEW HANOVER</strong>
+          </button>
+        </nav>
       </div>
     `;
 
-    this.applyRealm('cyberpunk', ctx);
+    this.bindEvents(ctx);
+  }
 
-    const btns = ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.realm-btn');
-    btns.forEach((btn) => {
+  private renderRealmContent(): string {
+    if (this.activeRealm === 'cyberpunk') {
+      return `
+        <div class="cp-layout">
+          <div class="cp-header">
+            <div class="cp-badge">KIROSHI OPTICS v4.2 // ${this.cpSandevistan ? 'SANDEVISTAN OVERDRIVE' : 'CONNECTED'}</div>
+            <div class="cp-title">NIGHT CITY</div>
+            <div class="cp-sub">NETRUNNER INTERFACE · RAM: ${this.cpRam} / 24 UNITS</div>
+          </div>
+
+          <div class="cp-grid">
+            <section class="cp-card">
+              <div class="cp-card-tag">// BREACH PROTOCOL · QUICKHACKS</div>
+              <div class="cp-hacks">
+                <button class="cp-hack-btn" data-hack="SHORT CIRCUIT" data-cost="4" type="button">
+                  <strong>SHORT CIRCUIT</strong>
+                  <span>4 RAM · SHOCK DMG</span>
+                </button>
+                <button class="cp-hack-btn" data-hack="OVERHEAT" data-cost="5" type="button">
+                  <strong>OVERHEAT</strong>
+                  <span>5 RAM · THERMAL BURN</span>
+                </button>
+                <button class="cp-hack-btn" data-hack="CYBERPSYCHOSIS" data-cost="12" type="button">
+                  <strong>CYBERPSYCHOSIS</strong>
+                  <span>12 RAM · NEURAL HIJACK</span>
+                </button>
+                <button class="cp-hack-btn danger" data-hack="BLACKWALL GATEWAY" data-cost="16" type="button">
+                  <strong>BLACKWALL GATEWAY</strong>
+                  <span>16 RAM · ROGUE AI</span>
+                </button>
+              </div>
+              <div class="cp-actions-row">
+                <button class="cp-util-btn" id="cp-overclock" type="button">⚡ OVERCLOCK (+24 RAM)</button>
+                <button class="cp-util-btn ${this.cpSandevistan ? 'active' : ''}" id="cp-sandy" type="button">
+                  ${this.cpSandevistan ? '◉ SANDEVISTAN: ON' : '◎ SANDEVISTAN: OFF'}
+                </button>
+              </div>
+              <div class="cp-terminal" id="cp-terminal">${this.cpLog}</div>
+            </section>
+
+            <section class="cp-card cp-dossier">
+              <div class="cp-card-tag">// BREACH MATRIX · TARGET: [ ${this.cpTargetSeq.join(' → ')} ]</div>
+              <div class="cp-matrix">
+                ${this.cpMatrix
+                  .flat()
+                  .map((hex) => `<button class="cp-hex-btn" data-hex="${hex}" type="button">${hex}</button>`)
+                  .join('')}
+              </div>
+              <div class="cp-buffer">BUFFER: [ ${this.cpBuffer.join(' · ') || 'EMPTY'} ]</div>
+              <div class="cp-bar-label">DECK RAM — ${this.cpRam} / 24</div>
+              <div class="cp-bar"><i style="width: ${Math.round((this.cpRam / 24) * 100)}%"></i></div>
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.activeRealm === 'witcher') {
+      const silver = WITCHER_ITEMS.find((i) => i.id === this.w3SilverId)!;
+      const steel = WITCHER_ITEMS.find((i) => i.id === this.w3SteelId)!;
+      const armor = WITCHER_ITEMS.find((i) => i.id === this.w3ArmorId)!;
+      const glyph = WITCHER_ITEMS.find((i) => i.id === this.w3GlyphId)!;
+
+      const totalSilver = (silver.silverDps ?? 0) + this.w3BonusDps;
+      const totalSteel = (steel.steelDps ?? 0) + this.w3BonusDps;
+      const totalArmor = (armor.armor ?? 0) + (glyph.armor ?? 0);
+      const totalSign = (armor.signPct ?? 0) + (glyph.signPct ?? 0);
+
+      if (this.w3Tab === 'menu') {
+        return `
+          <div class="w3-mainmenu">
+            <aside class="w3-sidebar">
+              <div class="w3-logo-wrap">
+                <div class="w3-logo-top">THE</div>
+                <div class="w3-logo-main">WITCHER</div>
+                <div class="w3-logo-sub">WILD HUNT · v4.04</div>
+              </div>
+              <div class="w3-menu-list">
+                <button class="w3-menu-item active" data-w3tab="inventory" type="button">CONTINUE (INVENTORY)</button>
+                <button class="w3-menu-item" data-w3tab="signs" type="button">SIGNS &amp; MEDITATION</button>
+                <button class="w3-menu-item" id="w3-btn-meditate" type="button">MEDITATE (HEAL VITALITY)</button>
+              </div>
+              <div class="w3-expansions">
+                <div class="w3-exp hos"><small>EXPANSION PACK</small><strong>HEARTS OF STONE</strong></div>
+                <div class="w3-exp baw"><small>EXPANSION PACK</small><strong>BLOOD AND WINE</strong></div>
+              </div>
+            </aside>
+            <div class="w3-campfire-scene">
+              <div class="w3-campfire-quote">“Medallion's humming. Place of Power, gotta be.”</div>
+              <div class="w3-campfire-hint">SELECT <strong>CONTINUE (INVENTORY)</strong> OR <strong>SIGNS</strong> ON THE LEFT</div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (this.w3Tab === 'signs') {
+        const signs = [
+          { id: 'IGNI', desc: 'Pyrokinetic burst — melts armor and ignites foes.', color: '#f97316' },
+          { id: 'QUEN', desc: 'Protective aura — absorbs incoming monster strikes.', color: '#eab308' },
+          { id: 'AARD', desc: 'Telekinetic wave — staggers and knocks back enemies.', color: '#38bdf8' },
+          { id: 'YRDEN', desc: 'Magical trap — slows specters and binds wraiths.', color: '#a855f7' },
+          { id: 'AXII', desc: 'Mind charm — calms mounts or stuns opponents.', color: '#22c55e' },
+        ];
+        const curr = signs.find((s) => s.id === this.activeSign) ?? signs[0];
+        return `
+          <div class="w3-inv-root" style="--sign-color: ${curr.color}">
+            <div class="w3-topbar">
+              <div class="w3-tabs">
+                <button class="w3-tab-btn" data-w3tab="menu" type="button">MAIN MENU</button>
+                <button class="w3-tab-btn" data-w3tab="inventory" type="button">INVENTORY</button>
+                <button class="w3-tab-btn active" data-w3tab="signs" type="button">SIGNS &amp; ALCHEMY</button>
+              </div>
+              <div class="w3-player-meta">
+                <span>🪙 15526</span><span>⚖️ 72/160</span><span>LEVEL 30</span>
+              </div>
+            </div>
+            <div class="w3-signs-stage">
+              <div class="w3-panel-title">CAST SIGN // INTENSITY +${totalSign}%</div>
+              <div class="w3-signs">
+                ${signs
+                  .map(
+                    (s) => `<button class="w3-sign-btn ${s.id === this.activeSign ? 'active' : ''}" data-sign="${s.id}" style="--btn-col: ${s.color}" type="button">${s.id}</button>`
+                  )
+                  .join('')}
+              </div>
+              <div class="w3-sign-desc"><strong>${curr.id}:</strong> ${curr.desc}</div>
+              <button class="w3-meditate-btn" id="w3-btn-meditate" type="button">🔥 MEDITATE (RESTORE VITALITY &amp; RESET POTIONS)</button>
+            </div>
+          </div>
+        `;
+      }
+
+      // Default: Authentic Witcher 3 Inventory & Equipment Screen (Image 2)
+      return `
+        <div class="w3-inv-root">
+          <div class="w3-topbar">
+            <div class="w3-tabs">
+              <button class="w3-tab-btn" data-w3tab="menu" type="button">MAIN MENU</button>
+              <button class="w3-tab-btn active" data-w3tab="inventory" type="button">INVENTORY</button>
+              <button class="w3-tab-btn" data-w3tab="signs" type="button">SIGNS &amp; ALCHEMY</button>
+            </div>
+            <div class="w3-player-meta">
+              <span>🪙 15526</span><span>⚖️ 72/160</span><span>LEVEL 30 · 366/2000</span>
+            </div>
+          </div>
+
+          <div class="w3-inv-grid-wrap">
+            <!-- Left: Clickable Equipment & Potion Grid -->
+            <div class="w3-panel">
+              <div class="w3-panel-title">EQUIPMENT &amp; POTIONS (CLICK TO EQUIP / USE)</div>
+              <div class="w3-item-grid">
+                ${WITCHER_ITEMS.map((item) => {
+                  const equipped =
+                    item.id === this.w3SilverId ||
+                    item.id === this.w3SteelId ||
+                    item.id === this.w3ArmorId ||
+                    item.id === this.w3GlyphId;
+                  return `<button class="w3-item-cell rarity-${item.rarity} ${equipped ? 'equipped' : ''}" data-w3item="${item.id}" type="button">
+                    <span class="w3-ic">${item.icon}</span>
+                    <strong>${item.name}</strong>
+                    <small>${item.statLabel}</small>
+                  </button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Center: Equipped Gear Slots -->
+            <div class="w3-panel">
+              <div class="w3-panel-title">EQUIPPED GEAR</div>
+              <div class="w3-equipped-slots">
+                <div class="w3-slot"><small>STEEL SWORD</small><strong>${steel.icon} ${steel.name}</strong></div>
+                <div class="w3-slot"><small>SILVER SWORD</small><strong>${silver.icon} ${silver.name}</strong></div>
+                <div class="w3-slot"><small>CHEST ARMOR</small><strong>${armor.icon} ${armor.name}</strong></div>
+                <div class="w3-slot"><small>RUNESTONE / GLYPH</small><strong>${glyph.icon} ${glyph.name}</strong></div>
+              </div>
+              <button class="w3-meditate-btn" id="w3-btn-meditate" type="button">🔥 MEDITATE (FULL VITALITY)</button>
+            </div>
+
+            <!-- Right: Geralt Live Stats -->
+            <div class="w3-panel w3-stats-panel">
+              <div class="w3-panel-title">GERALT OF RIVIA // STATS</div>
+              <div class="w3-stat-line"><span>DPS — Silver Sword</span><strong>${totalSilver}</strong></div>
+              <div class="w3-stat-line"><span>DPS — Steel Sword</span><strong>${totalSteel}</strong></div>
+              <div class="w3-stat-line"><span>Armor</span><strong>${totalArmor}</strong></div>
+              <div class="w3-stat-line"><span>Sign Intensity</span><strong>+${totalSign}%</strong></div>
+              <div class="w3-stat-line"><span>Vitality</span><strong>${this.w3Vitality} / ${this.w3MaxVitality}</strong></div>
+              <div class="w3-vit-bar"><i style="width: ${Math.round((this.w3Vitality / this.w3MaxVitality) * 100)}%"></i></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // NEW HANOVER (RDR2 — rich distressed ink, SVG pocket watch, detailed cartographic map & honor system)
+    const watchSvg = `
+      <svg class="rdr2-watch-svg" viewBox="0 0 64 72" fill="none">
+        <circle cx="32" cy="8" r="5" stroke="currentColor" stroke-width="2.5"/>
+        <rect x="28" y="12" width="8" height="5" fill="currentColor"/>
+        <circle cx="32" cy="42" r="24" fill="#140505" stroke="currentColor" stroke-width="3"/>
+        <circle cx="32" cy="42" r="20" stroke="currentColor" stroke-width="1" stroke-dasharray="2 3.2"/>
+        <line x1="32" y1="42" x2="32" y2="27" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="32" y1="42" x2="43" y2="47" stroke="#dc2626" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="32" cy="52" r="5" stroke="currentColor" stroke-width="1"/>
+        <circle cx="32" cy="42" r="2.2" fill="#ffffff"/>
+      </svg>
+    `;
+
+    const locations: { id: string; name: string; x: number; y: number; desc: string; bounty: string }[] = [
+      { id: 'VALENTINE', name: 'VALENTINE', x: 24, y: 74, desc: 'Livestock town in The Heartlands. Saloon, Gunsmith & Sheriff.', bounty: '$50 BOUNTY' },
+      { id: 'HORSESHOE', name: 'HORSESHOE OVERLOOK', x: 35, y: 65, desc: 'Van der Linde Gang camp overlooking the Dakota River.', bounty: 'GANG CAMP' },
+      { id: 'CUMBERLAND', name: 'CUMBERLAND FOREST', x: 50, y: 52, desc: 'Dense pine woods north of Valentine. Cornwall Kerosene nearby.', bounty: 'NO BOUNTY' },
+      { id: 'GRIZZLIES', name: 'THE GRIZZLIES', x: 43, y: 20, desc: 'Snow-capped Ambarino peaks and rugged mountain trails.', bounty: 'WANTED' },
+      { id: 'EMERALD', name: 'EMERALD RANCH', x: 64, y: 72, desc: 'Heartlands station & fence. Stagecoach routes cross here.', bounty: '$25 BOUNTY' },
+      { id: 'ROANOKE', name: 'ROANOKE RIDGE', x: 83, y: 34, desc: 'Wild eastern ridge near Annesburg & Beaver Hollow.', bounty: '$150 BOUNTY' },
+    ];
+    const currLoc = locations.find((l) => l.id === this.rdrSelectedLoc) ?? locations[0];
+
+    if (this.rdrTab === 'pause') {
+      return `
+        <div class="rdr-pause-root">
+          <div class="rdr-torn-sidebar">
+            <div class="rdr-watch-wrap">${watchSvg}</div>
+            <div class="rdr-pause-menu">
+              <button class="rdr-p-btn active" data-rdrtab="map" type="button">MAP</button>
+              <button class="rdr-p-btn" data-rdrtab="player" type="button">PLAYER</button>
+              <button class="rdr-p-btn" id="btn-deadeye" type="button">${this.deadEyeActive ? 'DEAD EYE: ON' : 'DEAD EYE'}</button>
+              <button class="rdr-p-btn" data-rdrtab="map" type="button">PROGRESS</button>
+              <button class="rdr-p-btn" data-rdrtab="player" type="button">STORY</button>
+            </div>
+            <div class="rdr-pause-foot">NEW HANOVER · 1899</div>
+          </div>
+          <div class="rdr-bw-backdrop">
+            <div class="rdr-bw-silhouette"></div>
+            <div class="rdr-bw-quote">“We're thieves in a world that don't want us no more.”</div>
+            <div class="rdr-bw-hint">SELECT <strong>MAP</strong> OR <strong>PLAYER</strong> ON THE LEFT</div>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="rdr2-frame">
+        <div class="rdr2-topbar">
+          <div>
+            <div class="rdr2-brand">RED DEAD REDEMPTION II</div>
+            <div class="rdr2-subbrand">NEW HANOVER · THE HEARTLANDS · 1899</div>
+          </div>
+          <div class="rdr2-clock">
+            <div><small>FRIDAY · 05:42 PM</small><strong>$${this.rdrCash.toFixed(2)}</strong></div>
+            <span class="rdr2-watch-top">${watchSvg}</span>
+          </div>
+        </div>
+
+        <div class="rdr2-nav">
+          <button class="rdr2-nav-btn" data-rdrtab="pause" type="button">PAUSE MENU</button>
+          <button class="rdr2-nav-btn ${this.rdrTab === 'map' ? 'active' : ''}" data-rdrtab="map" type="button">MAP</button>
+          <button class="rdr2-nav-btn ${this.rdrTab === 'player' ? 'active' : ''}" data-rdrtab="player" type="button">PLAYER</button>
+          <button class="rdr2-nav-btn ${this.deadEyeActive ? 'active' : ''}" id="btn-deadeye" type="button">
+            ${this.deadEyeActive ? `✕ DEAD EYE (${this.deadEyeMarks})` : '◎ DEAD EYE'}
+          </button>
+        </div>
+
+        ${
+          this.rdrTab === 'map'
+            ? `
+          <div class="rdr2-map-wrap" id="rdr-map-stage">
+            <svg class="rdr2-map-svg" viewBox="0 0 600 260" fill="none">
+              <!-- Topographic elevation contour lines -->
+              <path d="M 30,45 Q 140,15 260,38 T 520,28" stroke="rgba(25,4,4,0.32)" stroke-width="1.2" />
+              <path d="M 20,75 Q 170,38 320,68 T 575,55" stroke="rgba(25,4,4,0.28)" stroke-width="1.2" />
+              <path d="M 40,120 Q 190,72 340,115 T 560,92" stroke="rgba(25,4,4,0.35)" stroke-width="1.5" />
+              <path d="M 55,195 Q 240,155 390,208 T 555,172" stroke="rgba(25,4,4,0.35)" stroke-width="1.5" />
+              <path d="M 15,235 Q 150,210 290,242 T 520,228" stroke="rgba(25,4,4,0.28)" stroke-width="1.2" />
+
+              <!-- Railroad with crossties -->
+              <path d="M 25,175 C 140,170 240,195 365,180 C 440,170 505,130 570,115" stroke="#180404" stroke-width="2.2" />
+              <path d="M 25,175 C 140,170 240,195 365,180 C 440,170 505,130 570,115" stroke="#180404" stroke-width="6" stroke-dasharray="2 7" />
+
+              <!-- Dakota & Kamassa Rivers -->
+              <path d="M 95,255 C 145,190 205,168 265,145 C 325,122 360,88 415,8" stroke="#120202" stroke-width="10" stroke-linecap="round" />
+              <path d="M 472,10 C 460,92 435,152 462,250" stroke="#120202" stroke-width="6.5" stroke-linecap="round" />
+
+              <!-- Mountain ridge sketches -->
+              <path d="M 205,62 L 222,38 L 238,62 M 232,62 L 250,32 L 270,62 M 264,62 L 280,42 L 294,62" stroke="#1e0404" stroke-width="2" />
+              <path d="M 480,45 L 495,24 L 510,45 M 505,45 L 522,20 L 540,45" stroke="#1e0404" stroke-width="2" />
+
+              <!-- Compass Rose -->
+              <g transform="translate(555,220)" stroke="#1a0404" stroke-width="1.5">
+                <circle cx="0" cy="0" r="14" fill="rgba(0,0,0,0.15)"/>
+                <path d="M 0,-18 L 3,-3 L 18,0 L 3,3 L 0,18 L -3,3 L -18,0 L -3,-3 Z" fill="#1a0404"/>
+              </g>
+
+              <text x="275" y="42" fill="#210303" font-family="Georgia,serif" font-weight="900" font-size="14" letter-spacing="3">THE GRIZZLIES</text>
+              <text x="235" y="142" fill="#210303" font-family="Georgia,serif" font-weight="900" font-size="12" letter-spacing="2">CUMBERLAND FOREST</text>
+              <text x="468" y="72" fill="#210303" font-family="Georgia,serif" font-weight="900" font-size="12" letter-spacing="2">ROANOKE RIDGE</text>
+              <text x="128" y="218" fill="#210303" font-family="Georgia,serif" font-weight="900" font-size="10" letter-spacing="2" transform="rotate(-32 128 218)">DAKOTA RIVER</text>
+            </svg>
+            ${locations
+              .map(
+                (loc) => `<button class="rdr2-pin ${loc.id === this.rdrSelectedLoc ? 'active' : ''}" data-loc="${loc.id}" style="left:${loc.x}%;top:${loc.y}%" type="button">
+                  <span class="pin-dot"></span>
+                  <span class="pin-label">${loc.id === this.rdrSelectedLoc ? `YOU ARE HERE · ${loc.name}` : loc.name}</span>
+                </button>`
+              )
+              .join('')}
+          </div>
+          <div class="rdr2-map-footer">
+            <span><strong>${currLoc.name}</strong> — ${currLoc.desc}</span>
+            <span class="rdr2-bounty">[${currLoc.bounty}]</span>
+          </div>
+        `
+            : `
+          <div class="rdr2-player-grid">
+            <div class="rdr2-cores">
+              <div class="core-box"><span class="core-ic">♥</span><small>HEALTH CORE</small><strong>${this.rdrHealth}%</strong></div>
+              <div class="core-box"><span class="core-ic">⚡</span><small>STAMINA CORE</small><strong>${this.rdrStamina}%</strong></div>
+              <div class="core-box"><span class="core-ic">◎</span><small>DEAD EYE CORE</small><strong>${this.deadEyeActive ? 'ACTIVE' : 'READY'}</strong></div>
+
+              <div class="rdr2-honor-wrap">
+                <div class="honor-labels"><span>OUTLAW</span><strong>HONOR (${this.rdrHonor}%)</strong><span>COWBOY</span></div>
+                <div class="honor-track"><i style="left: ${this.rdrHonor}%"></i></div>
+              </div>
+            </div>
+            <div class="rdr2-bio">
+              <div class="bio-row"><span>OUTLAW</span><strong>ARTHUR MORGAN</strong></div>
+              <div class="bio-row"><span>CAMP</span><strong>HORSESHOE OVERLOOK</strong></div>
+              <div class="bio-row"><span>HORSE</span><strong>MISSOURI FOX TROTTER (LVL 4)</strong></div>
+              <div class="bio-row"><span>SIDEARM</span><strong>SCHOFIELD REVOLVER</strong></div>
+              <div class="bio-row"><span>LOCATION</span><strong>${currLoc.name}</strong></div>
+              <div class="rdr2-camp-actions">
+                <button class="rdr2-act-btn" id="rdr-donate" type="button">💰 DONATE $20 (+HONOR)</button>
+                <button class="rdr2-act-btn" id="rdr-tonics" type="button">🥃 DRINK TONIC (FULL CORES)</button>
+              </div>
+            </div>
+          </div>
+        `
+        }
+      </div>
+    `;
+  }
+
+  private bindEvents(ctx: EngineContext): void {
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.r-tab').forEach((btn) => {
       btn.addEventListener('mouseenter', () => ctx.audio.playHover());
       btn.addEventListener('click', () => {
         ctx.audio.playClick();
-        const realm = btn.dataset.realm as RealmId;
-        btns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.applyRealm(realm, ctx);
+        this.activeRealm = btn.dataset.realm as RealmId;
+        this.deadEyeActive = false;
+        this.deadEyeMarks = 0;
+        this.render(ctx);
       });
+    });
+
+    // Cyberpunk quickhacks + RAM
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.cp-hack-btn').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        const hack = btn.dataset.hack ?? 'DAEMON';
+        const cost = Number(btn.dataset.cost ?? 4);
+        if (this.cpRam < cost) {
+          this.cpLog = `&gt; INSUFFICIENT RAM (${this.cpRam}/${cost}). CLICK OVERCLOCK!`;
+          this.render(ctx);
+          return;
+        }
+        this.cpRam -= cost;
+        this.cpLog = `&gt; EXECUTED <strong>${hack}</strong> (-${cost} RAM) // TARGET NEUTRALIZED`;
+        ctx.setPostFX({ glitchIntensity: 0.75, chromaticAberration: 0.009 });
+        this.render(ctx);
+        setTimeout(() => {
+          if (this.activeRealm === 'cyberpunk') {
+            ctx.setPostFX({ glitchIntensity: 0.08, chromaticAberration: this.cpSandevistan ? 0.0055 : 0.0022 });
+          }
+        }, 250);
+      });
+    });
+
+    // Cyberpunk Breach Matrix
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.cp-hex-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        const hex = btn.dataset.hex ?? '';
+        this.cpBuffer.push(hex);
+        if (this.cpBuffer.length > 3) this.cpBuffer.shift();
+        if (this.cpBuffer.join(',') === this.cpTargetSeq.join(',')) {
+          this.cpRam = 24;
+          this.cpBuffer = [];
+          this.cpLog = '&gt; BREACH PROTOCOL SUCCESS! [+24 RAM &amp; ICE BYPASSED]';
+        }
+        this.render(ctx);
+      });
+    });
+
+    document.getElementById('cp-overclock')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.cpRam = 24;
+      this.cpLog = '&gt; OVERCLOCK ACTIVE — DECK RAM RESTORED TO 24/24.';
+      this.render(ctx);
+    });
+
+    document.getElementById('cp-sandy')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.cpSandevistan = !this.cpSandevistan;
+      this.cpLog = this.cpSandevistan ? '&gt; SANDEVISTAN ENGAGED — TIME DILATION ACTIVE.' : '&gt; SANDEVISTAN STANDBY.';
+      this.render(ctx);
+    });
+
+    // Witcher 3 tabs & items
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('[data-w3tab]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        this.w3Tab = btn.dataset.w3tab as WitcherTab;
+        this.render(ctx);
+      });
+    });
+
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.w3-item-cell').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        const item = WITCHER_ITEMS.find((i) => i.id === btn.dataset.w3item);
+        if (!item) return;
+        if (item.slot === 'silver') this.w3SilverId = item.id;
+        else if (item.slot === 'steel') this.w3SteelId = item.id;
+        else if (item.slot === 'armor') this.w3ArmorId = item.id;
+        else if (item.slot === 'glyph') this.w3GlyphId = item.id;
+        else if (item.slot === 'potion') {
+          if (item.heal) this.w3Vitality = Math.min(this.w3MaxVitality, this.w3Vitality + item.heal);
+          if (item.silverDps) this.w3BonusDps = item.silverDps;
+        }
+        this.render(ctx);
+      });
+    });
+
+    document.getElementById('w3-btn-meditate')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.w3Vitality = this.w3MaxVitality;
+      this.w3BonusDps = 0;
+      this.render(ctx);
+    });
+
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.w3-sign-btn').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        this.activeSign = btn.dataset.sign ?? 'IGNI';
+        this.render(ctx);
+      });
+    });
+
+    // RDR2 tabs, map pins & Dead Eye
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('[data-rdrtab]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        this.rdrTab = btn.dataset.rdrtab as RdrTab;
+        this.render(ctx);
+      });
+    });
+
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('[data-loc]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctx.audio.playClick();
+        this.rdrSelectedLoc = btn.dataset.loc ?? 'VALENTINE';
+        this.render(ctx);
+      });
+    });
+
+    document.getElementById('rdr-donate')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      if (this.rdrCash >= 20) {
+        this.rdrCash -= 20;
+        this.rdrHonor = Math.min(100, this.rdrHonor + 8);
+        this.render(ctx);
+      }
+    });
+
+    document.getElementById('rdr-tonics')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.rdrHealth = 100;
+      this.rdrStamina = 100;
+      this.render(ctx);
+    });
+
+    document.getElementById('btn-deadeye')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.deadEyeActive = !this.deadEyeActive;
+      if (!this.deadEyeActive) this.deadEyeMarks = 0;
+      this.render(ctx);
+    });
+
+    const mapStage = document.getElementById('rdr-map-stage');
+    mapStage?.addEventListener('click', (e) => {
+      if (!this.deadEyeActive) return;
+      ctx.audio.playClick();
+      this.deadEyeMarks++;
+      const rect = mapStage.getBoundingClientRect();
+      const mark = document.createElement('span');
+      mark.className = 'deadeye-mark';
+      mark.textContent = '✕';
+      mark.style.left = `${e.clientX - rect.left}px`;
+      mark.style.top = `${e.clientY - rect.top}px`;
+      mapStage.appendChild(mark);
+      const deBtn = document.getElementById('btn-deadeye');
+      if (deBtn) deBtn.textContent = `✕ DEAD EYE (${this.deadEyeMarks})`;
     });
   }
 
-  private applyRealm(realm: RealmId, ctx: EngineContext): void {
-    this.activeRealm = realm;
-    ctx.audio.setRealmAmbience(realm);
-    const quoteEl = document.getElementById('realm-quote');
-    const pMat = this.particles.material as THREE.PointsMaterial;
-    const rMat = this.sigilRing.material as THREE.MeshBasicMaterial;
-
-    if (realm === 'cyberpunk') {
-      this.monolithMat.uniforms.uRealm.value = 0;
-      ctx.scene.background = new THREE.Color(0x06030c);
-      ctx.scene.fog = new THREE.FogExp2(0x06030c, 0.055);
-      this.keyLight.color.setHex(0xff0055);
-      this.fillLight.color.setHex(0x00eaff);
-      pMat.color.setHex(0x00eaff);
-      rMat.color.setHex(0xff0055);
-      ctx.setPostFX({
-        chromaticAberration: 0.0055,
-        vignette: 0.48,
-        filmGrain: 0.045,
-        glitchIntensity: 0.65,
-        scanlineIntensity: 0.75,
-        amberTint: 0.0,
-        bloomStrength: 0.9,
-      });
-      if (quoteEl) quoteEl.textContent = 'NIGHT CITY // BLACKWALL BREACH DETECTED — NEON & GLITCH';
-    } else if (realm === 'witcher') {
-      this.monolithMat.uniforms.uRealm.value = 1;
-      ctx.scene.background = new THREE.Color(0x05080f);
-      ctx.scene.fog = new THREE.FogExp2(0x05080f, 0.05);
-      this.keyLight.color.setHex(0xff6a00);
-      this.fillLight.color.setHex(0x3b82f6);
-      pMat.color.setHex(0xff7b24);
-      rMat.color.setHex(0xff7b24);
-      ctx.setPostFX({
-        chromaticAberration: 0.0018,
-        vignette: 0.52,
-        filmGrain: 0.035,
-        glitchIntensity: 0.0,
-        scanlineIntensity: 0.0,
-        amberTint: 0.15,
-        bloomStrength: 0.85,
-      });
-      if (quoteEl) quoteEl.textContent = 'KAER MORHEN // MEDALLION HUMMING — PLACE OF POWER';
-    } else {
-      this.monolithMat.uniforms.uRealm.value = 2;
-      ctx.scene.background = new THREE.Color(0x120904);
-      ctx.scene.fog = new THREE.FogExp2(0x120904, 0.055);
-      this.keyLight.color.setHex(0xff9e3b);
-      this.fillLight.color.setHex(0xa83214);
-      pMat.color.setHex(0xffc978);
-      rMat.color.setHex(0xff9e3b);
-      ctx.setPostFX({
-        chromaticAberration: 0.0012,
-        vignette: 0.75,
-        filmGrain: 0.085,
-        glitchIntensity: 0.0,
-        scanlineIntensity: 0.0,
-        amberTint: 0.68,
-        bloomStrength: 0.55,
-      });
-      if (quoteEl) quoteEl.textContent = 'NEW HANOVER // DEAD EYE TARGETING — 35MM FILM GRAIN';
-    }
-  }
-
-  public update(dt: number, elapsed: number, ctx: EngineContext): void {
-    this.monolithMat.uniforms.uTime.value = elapsed;
-    this.sigilRing.rotation.z += dt * 0.35;
-    this.sigilRing.rotation.x = Math.sin(elapsed * 0.5) * 0.45 + 0.5;
-
-    // Animate particles according to realm physics
-    const posAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const arr = posAttr.array as Float32Array;
-
-    for (let i = 0; i < this.particleSpeeds.length; i++) {
-      const idx = i * 3;
-      const spd = this.particleSpeeds[i];
-      if (this.activeRealm === 'cyberpunk') {
-        // Digital neon rain falling down
-        arr[idx + 1] -= dt * 3.8 * spd;
-        if (arr[idx + 1] < -4.5) arr[idx + 1] = 4.5;
-      } else if (this.activeRealm === 'witcher') {
-        // Igni fire embers rising up with swirl
-        arr[idx + 1] += dt * 1.4 * spd;
-        arr[idx] += Math.sin(elapsed * 2 + i) * dt * 0.4;
-        if (arr[idx + 1] > 4.5) arr[idx + 1] = -4.5;
-      } else {
-        // RDR2 slow drifting sunset dust motes
-        arr[idx] += dt * 0.35 * spd;
-        arr[idx + 1] += Math.sin(elapsed + i) * dt * 0.15;
-        if (arr[idx] > 7) arr[idx] = -7;
-      }
-    }
-    posAttr.needsUpdate = true;
-
-    ctx.camera.position.x += (ctx.pointer.x * 0.85 - ctx.camera.position.x) * Math.min(1, dt * 3.5);
-    ctx.camera.position.y += (0.9 + ctx.pointer.y * 0.45 - ctx.camera.position.y) * Math.min(1, dt * 3.5);
-    ctx.camera.lookAt(0, 0.2, 0);
-  }
+  public update(_dt: number, _elapsed: number, _ctx: EngineContext): void {}
 
   public dispose(ctx: EngineContext): void {
     ctx.audio.setRealmAmbience('none');
     ctx.hudContainer.innerHTML = '';
-    ctx.scene.remove(this.group);
-    this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-        else obj.material.dispose();
-      }
-    });
-    this.group.clear();
   }
 }
