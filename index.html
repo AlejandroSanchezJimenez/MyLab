@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ASANJIM — Experimental 3D Frontend Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Orbitron:wght@500;700;900&family=Syne:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Custom Tactical Cursor -->
+    <div id="custom-cursor" class="cursor">
+      <div class="cursor-ring"></div>
+      <div class="cursor-dot"></div>
+      <div class="cursor-coords" id="cursor-coords">000, 000</div>
+    </div>
+
+    <!-- Boot / Loading Overlay -->
+    <div id="boot-screen" class="boot-screen">
+      <div class="boot-content">
+        <div class="boot-logo">ASANJIM // OS</div>
+        <div class="boot-sub">INITIALIZING WEBGL2 PIPELINE &amp; PROCEDURAL SHADERS</div>
+        <div class="boot-bar-wrap">
+          <div class="boot-bar" id="boot-bar"></div>
+        </div>
+        <div class="boot-status" id="boot-status">MOUNTING KERNEL...</div>
+      </div>
+    </div>
+
+    <!-- Persistent Top Bar -->
+    <header class="hud-topbar">
+      <div class="hud-brand" id="btn-home" title="Volver al Hub">
+        <span class="brand-dot"></span>
+        <span class="brand-title">ASANJIM// OS</span>
+        <span class="brand-ver">v2.4.0-EXP</span>
+      </div>
+
+      <div class="hud-telemetry-mini">
+        <span id="hud-fps">60 FPS</span>
+        <span class="sep">|</span>
+        <span id="hud-mode-tag">HUB // STANDBY</span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-audio" class="hud-btn" type="button">
+          <span class="audio-eq" id="audio-eq">
+            <i></i><i></i><i></i>
+          </span>
+          <span id="audio-label">AUDIO: OFF</span>
+        </button>
+        <button id="btn-back-hub" class="hud-btn hud-btn-accent hidden" type="button">
+          ← EXIT TO HUB
+        </button>
+      </div>
+    </header>
+
+    <!-- HUB MAIN MENU OVERLAY -->
+    <main id="hub-overlay" class="hub-overlay">
+      <section class="hub-hero">
+        <div class="hub-kicker">INTERACTIVE FRONTEND SHOWCASE // WEBGL + GLSL + WEBAUDIO</div>
+        <h1 class="hub-title">
+          SELECT<br />
+          <span>EXPERIENCE</span>
+        </h1>
+        <p class="hub-desc">
+          Entorno modular de experimentación gráfica en tiempo real. Elige un cartucho para iniciar
+          simulaciones de aerodinámica, shaders de materiales o atmósferas de videojuegos.
+        </p>
+      </section>
+
+      <nav class="hub-cards" id="hub-cards">
+        <button class="mode-card" data-mode="motogp" type="button">
+          <div class="card-index">01 // TELEMETRY</div>
+          <div class="card-title">MOTOGP // WIND TUNNEL</div>
+          <div class="card-desc">
+            Túnel de viento GPU, ángulo de inclinación por cursor, boost hasta 360 km/h y motor procedural.
+          </div>
+          <div class="card-tags">
+            <span>6K PARTICLES</span>
+            <span>WARP FOV</span>
+            <span>TELEMETRY HUD</span>
+          </div>
+          <div class="card-cta">LAUNCH MODULE →</div>
+        </button>
+
+        <button class="mode-card" data-mode="garage" type="button">
+          <div class="card-index">02 // SHOWROOM</div>
+          <div class="card-title">GARAGE // MATERIAL LAB</div>
+          <div class="card-desc">
+            Visor 3D con suelo reflectante, luz dinámica y shaders custom: carbono, iridiscente, anodizado y láser.
+          </div>
+          <div class="card-tags">
+            <span>CUSTOM GLSL</span>
+            <span>PBR / FRESNEL</span>
+            <span>DYNAMIC LIGHT</span>
+          </div>
+          <div class="card-cta">LAUNCH MODULE →</div>
+        </button>
+
+        <button class="mode-card" data-mode="realms" type="button">
+          <div class="card-index">03 // ATMOSPHERE</div>
+          <div class="card-title">TRIBUTE // REALMS</div>
+          <div class="card-desc">
+            Laboratorio de mundos: Night City (Cyberpunk), Kaer Morhen (The Witcher 3) y New Hanover (RDR2).
+          </div>
+          <div class="card-tags">
+            <span>BLACKWALL GLITCH</span>
+            <span>IGNI EMBERS</span>
+            <span>DEAD EYE 35MM</span>
+          </div>
+          <div class="card-cta">LAUNCH MODULE →</div>
+        </button>
+      </nav>
+
+      <footer class="hub-footer">
+        <span>MOVE CURSOR TO ORBIT CAMERA</span>
+        <span>CLICK AUDIO FOR PROCEDURAL SYNTH</span>
+        <span>MODULAR ARCHITECTURE // READY TO EXPAND</span>
+      </footer>
+    </main>
+
+    <!-- MODE-SPECIFIC HUD CONTAINER -->
+    <div id="mode-hud" class="mode-hud hidden"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
