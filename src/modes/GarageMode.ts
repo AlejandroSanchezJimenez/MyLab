@@ -229,7 +229,7 @@ export class GarageMode implements AppMode {
       this.inspectPitch = THREE.MathUtils.clamp(this.inspectPitch + dy * 0.004, 0.06, 0.75);
     } else {
       this.walkYaw += dx * 0.004;
-      this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - dy * 0.003, -0.45, 0.45);
+      this.walkPitch = THREE.MathUtils.clamp(this.walkPitch + dy * 0.003, -0.45, 0.45);
     }
   };
 

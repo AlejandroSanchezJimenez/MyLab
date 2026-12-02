@@ -1,9 +1,23 @@
 import * as THREE from 'three';
 import { AppMode, EngineContext } from '../core/types';
 
-type RealmId = 'cyberpunk' | 'witcher' | 'rdr2';
+type RealmId = 'cyberpunk' | 'witcher' | 'rdr2' | 'yakuza';
 type WitcherTab = 'menu' | 'inventory' | 'signs';
 type RdrTab = 'pause' | 'map' | 'player';
+type YakuzaTab = 'tasks' | 'skills' | 'items';
+
+interface RealmMeta {
+  id: RealmId;
+  tag: string;
+  title: string;
+}
+
+const REALM_LIST: RealmMeta[] = [
+  { id: 'cyberpunk', tag: '01 // 2077', title: 'NIGHT CITY' },
+  { id: 'witcher', tag: '02 // KAER MORHEN', title: 'THE WITCHER 3' },
+  { id: 'rdr2', tag: '03 // 1899', title: 'NEW HANOVER' },
+  { id: 'yakuza', tag: '04 // YOKOHAMA', title: 'LIKE A DRAGON' },
+];
 
 interface WitcherItem {
   id: string;
@@ -37,6 +51,17 @@ export class RealmsMode implements AppMode {
   public readonly label = 'TRIBUTE // REALMS';
 
   private activeRealm: RealmId = 'witcher';
+  private dockOffset = 0; // Circular carousel start index (max 3 visible)
+
+  // Yakuza: Like a Dragon interactive state
+  private ykTab: YakuzaTab = 'tasks';
+  private ykYen = 13075;
+  private ykLog = 'Chapter 4: The Dragon of Yokohama — Get a job at Sunlight Castle';
+  private ykParty = [
+    { name: 'ICHIBAN KASUGA', job: 'Hero', rank: 4, lv: 10, hp: 52, maxHp: 180, mp: 68, maxMp: 90, badge: '⚔️' },
+    { name: 'YU NANBA', job: 'Homeless Guy', rank: 5, lv: 10, hp: 154, maxHp: 160, mp: 126, maxMp: 140, badge: '🔥' },
+    { name: 'KOICHI ADACHI', job: 'Detective', rank: 5, lv: 11, hp: 232, maxHp: 240, mp: 100, maxMp: 110, badge: '⛓️' },
+  ];
 
   // Cyberpunk interactive state
   private cpRam = 24;
@@ -81,7 +106,7 @@ export class RealmsMode implements AppMode {
   }
 
   private render(ctx: EngineContext): void {
-    ctx.audio.setRealmAmbience(this.activeRealm);
+    ctx.audio.setRealmAmbience(this.activeRealm === 'yakuza' ? 'cyberpunk' : this.activeRealm);
 
     if (this.activeRealm === 'cyberpunk') {
       ctx.setPostFX({
@@ -103,6 +128,16 @@ export class RealmsMode implements AppMode {
         amberTint: 0.06,
         bloomStrength: 0.18,
       });
+    } else if (this.activeRealm === 'yakuza') {
+      ctx.setPostFX({
+        chromaticAberration: 0.001,
+        vignette: 0.38,
+        filmGrain: 0.02,
+        glitchIntensity: 0,
+        scanlineIntensity: 0,
+        amberTint: 0.08,
+        bloomStrength: 0.2,
+      });
     } else {
       ctx.setPostFX({
         chromaticAberration: 0,
@@ -115,25 +150,33 @@ export class RealmsMode implements AppMode {
       });
     }
 
+    // Circular 3-slot carousel window
+    const visibleRealms: RealmMeta[] = [];
+    for (let i = 0; i < Math.min(3, REALM_LIST.length); i++) {
+      visibleRealms.push(REALM_LIST[(this.dockOffset + i) % REALM_LIST.length]);
+    }
+    const activeNum = REALM_LIST.findIndex((r) => r.id === this.activeRealm) + 1;
+
     ctx.hudContainer.innerHTML = `
       <div class="realms-2d-root theme-${this.activeRealm} ${this.deadEyeActive ? 'deadeye-on' : ''} ${this.cpSandevistan ? 'sandy-on' : ''}">
         <div class="realm-stage">
           ${this.renderRealmContent()}
         </div>
 
-        <nav class="realms-dock">
-          <button class="r-tab ${this.activeRealm === 'cyberpunk' ? 'active' : ''}" data-realm="cyberpunk" type="button">
-            <small>01 // 2077</small>
-            <strong>NIGHT CITY</strong>
-          </button>
-          <button class="r-tab ${this.activeRealm === 'witcher' ? 'active' : ''}" data-realm="witcher" type="button">
-            <small>02 // KAER MORHEN</small>
-            <strong>THE WITCHER 3</strong>
-          </button>
-          <button class="r-tab ${this.activeRealm === 'rdr2' ? 'active' : ''}" data-realm="rdr2" type="button">
-            <small>03 // 1899</small>
-            <strong>NEW HANOVER</strong>
-          </button>
+        <nav class="realms-carousel">
+          <button class="r-arrow" id="r-prev" type="button" aria-label="Previous realm">◀</button>
+          <div class="realms-dock">
+            ${visibleRealms
+              .map(
+                (r) => `<button class="r-tab ${this.activeRealm === r.id ? 'active' : ''}" data-realm="${r.id}" type="button">
+                  <small>${r.tag}</small>
+                  <strong>${r.title}</strong>
+                </button>`
+              )
+              .join('')}
+          </div>
+          <button class="r-arrow" id="r-next" type="button" aria-label="Next realm">▶</button>
+          <span class="r-counter">${activeNum} / ${REALM_LIST.length}</span>
         </nav>
       </div>
     `;
@@ -334,6 +377,102 @@ export class RealmsMode implements AppMode {
       `;
     }
 
+    if (this.activeRealm === 'yakuza') {
+      return `
+        <div class="yk-root">
+          <aside class="yk-sidebar">
+            <div class="yk-title">PAUSE MENU</div>
+            <div class="yk-nav">
+              <button class="yk-nav-btn ${this.ykTab === 'tasks' ? 'active' : ''}" data-yktab="tasks" type="button">🧭 Tasks</button>
+              <button class="yk-nav-btn ${this.ykTab === 'skills' ? 'active' : ''}" data-yktab="skills" type="button">✦ Skills</button>
+              <button class="yk-nav-btn ${this.ykTab === 'items' ? 'active' : ''}" data-yktab="items" type="button">💼 Items</button>
+              <button class="yk-nav-btn" id="yk-auto-recover" type="button">➕ Auto Recovery</button>
+            </div>
+          </aside>
+
+          <div class="yk-main">
+            <div class="yk-top-bar">
+              <div class="yk-yen">💴 ¥${this.ykYen.toLocaleString()}</div>
+            </div>
+
+            <div class="yk-body">
+              <div class="yk-center-stage">
+                ${
+                  this.ykTab === 'tasks'
+                    ? `
+                  <div class="yk-card">
+                    <div class="yk-card-head">MAIN STORY // YOKOHAMA</div>
+                    <h3>Chapter 4: The Dragon of Yokohama</h3>
+                    <p>Head to Sunlight Castle in Isezaki Ijincho and speak with Otohime Land.</p>
+                    <button class="yk-action-btn" id="yk-parttime" type="button">⚡ COMPLETE PART-TIME HERO (+¥2,500)</button>
+                  </div>
+                `
+                    : this.ykTab === 'skills'
+                      ? `
+                  <div class="yk-card">
+                    <div class="yk-card-head">KIWAMI ESSENCE SKILLS</div>
+                    <div class="yk-skill-list">
+                      <button class="yk-skill-btn" data-ykskill="ESSENCE OF ORBITAL LASER" data-mp="24" type="button">
+                        <strong>ESSENCE OF ORBITAL LASER</strong><span>24 MP · HEAVY SATELLITE DMG</span>
+                      </button>
+                      <button class="yk-skill-btn" data-ykskill="PYRO BREATH" data-mp="14" type="button">
+                        <strong>PYRO BREATH</strong><span>14 MP · AREA FIRE DMG</span>
+                      </button>
+                      <button class="yk-skill-btn" data-ykskill="ARREST" data-mp="10" type="button">
+                        <strong>ARREST</strong><span>10 MP · STUN &amp; DEBILITY</span>
+                      </button>
+                    </div>
+                  </div>
+                `
+                      : `
+                  <div class="yk-card">
+                    <div class="yk-card-head">RECOVERY ITEMS</div>
+                    <div class="yk-skill-list">
+                      <button class="yk-item-btn" data-hp="100" data-mp="0" data-cost="500" type="button">
+                        <strong>STAMINAN X</strong><span>¥500 · +100 HP TO PARTY</span>
+                      </button>
+                      <button class="yk-item-btn" data-hp="0" data-mp="50" data-cost="800" type="button">
+                        <strong>TAURINER ++</strong><span>¥800 · +50 MP TO PARTY</span>
+                      </button>
+                    </div>
+                  </div>
+                `
+                }
+              </div>
+
+              <div class="yk-party">
+                <div class="yk-party-head">Active Party</div>
+                ${this.ykParty
+                  .map(
+                    (m) => `
+                  <div class="yk-member">
+                    <div class="yk-m-left">
+                      <span class="yk-badge">${m.badge}</span>
+                      <div>
+                        <small>Rank ${m.rank} · Lv.${m.lv}</small>
+                        <strong>${m.name}</strong>
+                      </div>
+                    </div>
+                    <div class="yk-m-stats">
+                      <div class="yk-hp"><span>${m.hp}</span><div class="yk-bar hp"><i style="width:${Math.round((m.hp / m.maxHp) * 100)}%"></i></div></div>
+                      <div class="yk-mp"><span>${m.mp}</span><div class="yk-bar mp"><i style="width:${Math.round((m.mp / m.maxMp) * 100)}%"></i></div></div>
+                    </div>
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="yk-chapter-banner">
+              <span class="yk-excl">!</span>
+              <span>${this.ykLog}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     // NEW HANOVER (RDR2 — rich distressed ink, SVG pocket watch, detailed cartographic map & honor system)
     const watchSvg = `
       <svg class="rdr2-watch-svg" viewBox="0 0 64 72" fill="none">
@@ -483,6 +622,18 @@ export class RealmsMode implements AppMode {
   }
 
   private bindEvents(ctx: EngineContext): void {
+    document.getElementById('r-prev')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.dockOffset = (this.dockOffset - 1 + REALM_LIST.length) % REALM_LIST.length;
+      this.render(ctx);
+    });
+
+    document.getElementById('r-next')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.dockOffset = (this.dockOffset + 1) % REALM_LIST.length;
+      this.render(ctx);
+    });
+
     ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.r-tab').forEach((btn) => {
       btn.addEventListener('mouseenter', () => ctx.audio.playHover());
       btn.addEventListener('click', () => {
@@ -490,6 +641,68 @@ export class RealmsMode implements AppMode {
         this.activeRealm = btn.dataset.realm as RealmId;
         this.deadEyeActive = false;
         this.deadEyeMarks = 0;
+        this.render(ctx);
+      });
+    });
+
+    // Yakuza: Like a Dragon events
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('[data-yktab]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        this.ykTab = btn.dataset.yktab as YakuzaTab;
+        this.render(ctx);
+      });
+    });
+
+    document.getElementById('yk-auto-recover')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.ykParty.forEach((m) => {
+        m.hp = m.maxHp;
+      });
+      this.ykLog = 'AUTO RECOVERY COMPLETE — ALL PARTY HP RESTORED!';
+      this.render(ctx);
+    });
+
+    document.getElementById('yk-parttime')?.addEventListener('click', () => {
+      ctx.audio.playClick();
+      this.ykYen += 2500;
+      this.ykLog = 'PART-TIME HERO COMPLETED! EARNED ¥2,500';
+      this.render(ctx);
+    });
+
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('[data-ykskill]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        const mpCost = Number(btn.dataset.mp ?? 10);
+        const skillName = btn.dataset.ykskill ?? 'SKILL';
+        const leader = this.ykParty[0];
+        if (leader.mp < mpCost) {
+          this.ykLog = `NOT ENOUGH MP FOR ${skillName}!`;
+        } else {
+          leader.mp -= mpCost;
+          this.ykLog = `ICHIBAN CASTS ${skillName}! (-${mpCost} MP)`;
+        }
+        this.render(ctx);
+      });
+    });
+
+    ctx.hudContainer.querySelectorAll<HTMLButtonElement>('.yk-item-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.audio.playClick();
+        const cost = Number(btn.dataset.cost ?? 500);
+        const hp = Number(btn.dataset.hp ?? 0);
+        const mp = Number(btn.dataset.mp ?? 0);
+        if (this.ykYen < cost) {
+          this.ykLog = 'NOT ENOUGH YEN!';
+        } else {
+          this.ykYen -= cost;
+          this.ykParty.forEach((m) => {
+            m.hp = Math.min(m.maxHp, m.hp + hp);
+            m.mp = Math.min(m.maxMp, m.mp + mp);
+          });
+          this.ykLog = `USED ITEM (-¥${cost}) — PARTY RESTORED!`;
+        }
         this.render(ctx);
       });
     });

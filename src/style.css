@@ -945,11 +945,277 @@ body {
   align-self: center;
 }
 
+.realms-carousel {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.r-arrow {
+  width: 38px;
+  height: 54px;
+  background: rgba(10, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--cyan);
+  font-size: 14px;
+  transition: all 0.18s ease;
+}
+
+.r-arrow:hover {
+  border-color: var(--cyan);
+  background: rgba(0, 234, 255, 0.16);
+}
+
 .realms-dock {
   display: flex;
   justify-content: center;
-  gap: 14px;
-  margin-top: 20px;
+  gap: 12px;
+}
+
+.r-counter {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  min-width: 38px;
+  text-align: center;
+}
+
+/* YAKUZA: LIKE A DRAGON */
+.realms-2d-root.theme-yakuza {
+  background: radial-gradient(circle at 50% 45%, rgba(180, 130, 40, 0.16), #0b0a0e);
+}
+
+.yk-root {
+  display: grid;
+  grid-template-columns: 245px 1fr;
+  gap: 18px;
+  min-height: 430px;
+  background: rgba(12, 10, 14, 0.9);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+}
+
+.yk-sidebar {
+  background: linear-gradient(180deg, #161311, #0b0908);
+  border-right: 2px solid #c9a227;
+  padding: 22px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.yk-title {
+  padding: 0 20px 16px;
+  font-family: Georgia, serif;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f3d27a;
+}
+
+.yk-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.yk-nav-btn {
+  padding: 11px 20px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #d6cbb5;
+}
+
+.yk-nav-btn.active,
+.yk-nav-btn:hover {
+  background: linear-gradient(90deg, #d4af37, rgba(212, 175, 55, 0.08));
+  color: #0b0908;
+  font-weight: 700;
+}
+
+.yk-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 22px 18px 6px;
+}
+
+.yk-top-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.yk-yen {
+  padding: 6px 14px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid #c9a227;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  color: #f3d27a;
+}
+
+.yk-body {
+  display: grid;
+  grid-template-columns: 1fr 310px;
+  gap: 18px;
+  align-items: center;
+  margin: 14px 0;
+}
+
+.yk-card {
+  background: rgba(18, 15, 22, 0.85);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  padding: 20px;
+}
+
+.yk-card-head {
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: #f3d27a;
+  margin-bottom: 10px;
+}
+
+.yk-card h3 {
+  font-family: Georgia, serif;
+  font-size: 1.3rem;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+
+.yk-card p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  margin-bottom: 14px;
+}
+
+.yk-action-btn,
+.yk-skill-btn,
+.yk-item-btn {
+  width: 100%;
+  padding: 10px 12px;
+  background: rgba(212, 175, 55, 0.14);
+  border: 1px solid #c9a227;
+  color: #ffffff;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.yk-skill-list {
+  display: grid;
+  gap: 8px;
+}
+
+.yk-skill-btn strong,
+.yk-item-btn strong {
+  display: block;
+  color: #f3d27a;
+}
+
+.yk-skill-btn span,
+.yk-item-btn span {
+  font-size: 9px;
+  color: #cbd5e1;
+}
+
+.yk-action-btn:hover,
+.yk-skill-btn:hover,
+.yk-item-btn:hover {
+  background: rgba(212, 175, 55, 0.3);
+}
+
+.yk-party {
+  display: grid;
+  gap: 8px;
+}
+
+.yk-party-head {
+  font-family: Georgia, serif;
+  font-size: 12px;
+  color: #f3d27a;
+  letter-spacing: 0.1em;
+}
+
+.yk-member {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, rgba(136, 19, 55, 0.65), rgba(20, 16, 22, 0.9));
+  border: 1px solid rgba(212, 175, 55, 0.45);
+}
+
+.yk-m-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yk-badge {
+  font-size: 16px;
+}
+
+.yk-m-left small {
+  display: block;
+  font-size: 9px;
+  color: #f3d27a;
+}
+
+.yk-m-left strong {
+  font-size: 10px;
+  color: #ffffff;
+}
+
+.yk-m-stats {
+  width: 95px;
+  text-align: right;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.yk-bar {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  margin: 2px 0 4px;
+}
+
+.yk-bar.hp i {
+  display: block;
+  height: 100%;
+  background: #ef4444;
+}
+
+.yk-bar.mp i {
+  display: block;
+  height: 100%;
+  background: #2dd4bf;
+}
+
+.yk-chapter-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: linear-gradient(90deg, #be185d, rgba(190, 24, 93, 0.15));
+  font-size: 11px;
+  color: #ffffff;
+}
+
+.yk-excl {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #be185d;
+  font-weight: 900;
 }
 
 .r-tab {
