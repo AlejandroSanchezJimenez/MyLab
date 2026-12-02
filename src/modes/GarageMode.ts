@@ -4,13 +4,16 @@ import { AppMode, EngineContext } from '../core/types';
 import { buildTunerCar, TUNER_CARS } from '../models/TunerCar';
 import { buildYamahaM1 } from '../models/YamahaM1';
 import { buildVoge525AC } from '../models/Voge525AC';
+import { buildKawasakiKLE500 } from '../models/KawasakiKLE500';
+import { buildOreoCat } from '../models/OreoCat';
+import { buildKiaraDog, buildNoahDog, buildMinnieCat } from '../models/Pets';
 import { MOTOGP_RIDERS } from '../data/riders';
 
 interface VehicleBlueprint {
   id: string;
   name: string;
   subtitle: string;
-  kind: 'CAR' | 'MOTO';
+  kind: 'CAR' | 'MOTO' | 'CAT' | 'DOG';
   yOffset: number; // height offset above platform surface
   inspectDist: number;
   stats: {
@@ -79,6 +82,23 @@ function buildVehicleCatalog(): VehicleBlueprint[] {
     create: () => ({ root: buildVoge525AC() }),
   });
 
+  list.push({
+    id: 'kawasaki-kle-500',
+    name: 'KAWASAKI KLE 500',
+    subtitle: 'LIMITED EDITION // DUAL-SPORT TRAIL',
+    kind: 'MOTO',
+    yOffset: 0,
+    inspectDist: 2.45,
+    stats: {
+      power: '48 HP @ 8,500 RPM',
+      torque: '41 NM @ 6,500 RPM',
+      zeroToHundred: '5.1 SEC',
+      engine: '498cc PARALLEL-TWIN DOHC',
+      topSpeed: '170 KM/H',
+    },
+    create: () => ({ root: buildKawasakiKLE500() }),
+  });
+
   const motoIds = [
     { id: 'quartararo-20', power: '290+ HP @ 16,500 RPM', torque: '125 NM', z100: '2.5 SEC', eng: '1000cc INLINE-4 CROSSPLANE', top: '358 KM/H' },
     { id: 'marquez-honda-93', power: '295+ HP @ 16,500 RPM', torque: '128 NM', z100: '2.5 SEC', eng: '1000cc V4 FACTORY HRC', top: '360 KM/H' },
@@ -104,6 +124,74 @@ function buildVehicleCatalog(): VehicleBlueprint[] {
       create: () => ({ root: buildYamahaM1(rider).root }),
     });
   }
+
+  list.push({
+    id: 'oreo-cat',
+    name: 'OREO',
+    subtitle: 'GARAGE MASCOT // TUXEDO CAT',
+    kind: 'CAT',
+    yOffset: 0,
+    inspectDist: 1.45,
+    stats: {
+      power: '95 DB PURR',
+      torque: '7.4 KG CHONK',
+      zeroToHundred: '3 AM ZOOMIES',
+      engine: 'Gato gordo',
+      topSpeed: '32 KM/H',
+    },
+    create: () => ({ root: buildOreoCat() }),
+  });
+
+  list.push({
+    id: 'kiara-dog',
+    name: 'KIARA',
+    subtitle: 'GARAGE CREW // BRETÓN',
+    kind: 'DOG',
+    yOffset: 0,
+    inspectDist: 1.75,
+    stats: {
+      power: 'BRETÓN',
+      torque: '9999 RPM',
+      zeroToHundred: 'TURBO NON-STOP',
+      engine: 'Hiperactiva y esquizofrénica',
+      topSpeed: '45 KM/H',
+    },
+    create: () => ({ root: buildKiaraDog() }),
+  });
+
+  list.push({
+    id: 'noah-dog',
+    name: 'NOAH',
+    subtitle: 'GARAGE CREW // GOLDEN RETRIEVER',
+    kind: 'DOG',
+    yOffset: 0,
+    inspectDist: 1.85,
+    stats: {
+      power: 'GOLDEN RETRIEVER',
+      torque: 'MIMO MÁXIMO',
+      zeroToHundred: 'BUSCA ATENCIÓN',
+      engine: 'Pasiva y mimosa, siempre busca atención',
+      topSpeed: 'PASEO TRANQUILO',
+    },
+    create: () => ({ root: buildNoahDog() }),
+  });
+
+  list.push({
+    id: 'minnie-cat',
+    name: 'MINNIE',
+    subtitle: 'GARAGE CREW // SIAMESA',
+    kind: 'CAT',
+    yOffset: 0,
+    inspectDist: 1.45,
+    stats: {
+      power: 'SIAMESA',
+      torque: 'LENGUA FUERA',
+      zeroToHundred: 'AMASADO 120 BPM',
+      engine: 'Panadera de profesión',
+      topSpeed: 'HORNO 24/7',
+    },
+    create: () => ({ root: buildMinnieCat() }),
+  });
 
   return list;
 }
@@ -163,6 +251,10 @@ export class GarageMode implements AppMode {
     { id: 'side-l2', label: 'STAND 05 · LEFT REAR LIFT', pos: [-11.8, 0.85, -6.6], rotY: 0.78, elevated: true, vehicleId: 'moto-quartararo-20' },
     { id: 'side-r1', label: 'STAND 06 · RIGHT FRONT LIFT', pos: [11.8, 0.85, 1.0], rotY: -1.05, elevated: true, vehicleId: 'moto-marquez-honda-93' },
     { id: 'side-r2', label: 'STAND 07 · RIGHT REAR LIFT', pos: [11.8, 0.85, -6.6], rotY: -0.78, elevated: true, vehicleId: 'moto-bagnaia-63' },
+    { id: 'oreo-lounge', label: 'CORNER 08 · OREO LOUNGE', pos: [2.3, 0, 6.4], rotY: -0.45, elevated: false, vehicleId: 'oreo-cat' },
+    { id: 'kiara-corner', label: 'CORNER 09 · KIARA MAT', pos: [-2.3, 0, 6.4], rotY: 0.45, elevated: false, vehicleId: 'kiara-dog' },
+    { id: 'noah-corner', label: 'CORNER 10 · NOAH SPOT', pos: [-3.4, 0, -0.3], rotY: 0.65, elevated: false, vehicleId: 'noah-dog' },
+    { id: 'minnie-corner', label: 'CORNER 11 · MINNIE BAKERY', pos: [3.4, 0, -0.3], rotY: -0.65, elevated: false, vehicleId: 'minnie-cat' },
   ];
   private activeVehicles: ActiveStandVehicle[] = [];
   private colliders: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
@@ -606,11 +698,12 @@ export class GarageMode implements AppMode {
 
     this.group.add(built.root);
 
+    const focusY = bp.kind === 'CAT' ? 0.25 : bp.kind === 'DOG' ? 0.42 : 0.72;
     this.activeVehicles.push({
       stand,
       blueprint: bp,
       group: built.root,
-      focusPos: new THREE.Vector3(sx, sy + 0.72, sz),
+      focusPos: new THREE.Vector3(sx, sy + focusY, sz),
       underglow: built.underglow,
     });
   }
@@ -642,17 +735,29 @@ export class GarageMode implements AppMode {
     if (this.inspected) {
       const v = this.inspected;
       const bp = v.blueprint;
+      const isPet = bp.kind === 'CAT' || bp.kind === 'DOG';
+      const specsHtml = isPet
+        ? `
+              <div><small>${bp.id === 'oreo-cat' ? 'PURR OUTPUT' : 'RAZA'}</small><strong>${bp.stats.power}</strong></div>
+              <div><small>${bp.id === 'oreo-cat' ? 'PESO' : 'CARÁCTER'}</small><strong>${bp.stats.torque}</strong></div>
+              <div><small>MODO</small><strong>${bp.stats.zeroToHundred}</strong></div>
+              <div><small>VELOCIDAD</small><strong>${bp.stats.topSpeed}</strong></div>
+              <div class="span-2"><small>DETALLES</small><strong>${bp.stats.engine}</strong></div>
+            `
+        : `
+              <div><small>POWER</small><strong>${bp.stats.power}</strong></div>
+              <div><small>TORQUE</small><strong>${bp.stats.torque}</strong></div>
+              <div><small>0-100 KM/H</small><strong>${bp.stats.zeroToHundred}</strong></div>
+              <div><small>TOP SPEED</small><strong>${bp.stats.topSpeed}</strong></div>
+              <div class="span-2"><small>ENGINE</small><strong>${bp.stats.engine}</strong></div>
+            `;
       this.ctxRef.hudContainer.innerHTML = `
         <div class="garage-hud">
           <div class="garage-panel">
             <div class="panel-tag">${v.stand.label} // ${bp.subtitle}</div>
             <div class="garage-v-title">${bp.name}</div>
             <div class="garage-specs">
-              <div><small>POWER</small><strong>${bp.stats.power}</strong></div>
-              <div><small>TORQUE</small><strong>${bp.stats.torque}</strong></div>
-              <div><small>0-100 KM/H</small><strong>${bp.stats.zeroToHundred}</strong></div>
-              <div><small>TOP SPEED</small><strong>${bp.stats.topSpeed}</strong></div>
-              <div class="span-2"><small>ENGINE</small><strong>${bp.stats.engine}</strong></div>
+              ${specsHtml}
             </div>
             <div class="garage-btn-row">
               ${v.underglow ? `<button class="g-btn" id="btn-underglow" type="button">NEON UNDERGLOW: ${this.underglowOn ? 'ON' : 'OFF'}</button>` : ''}
@@ -682,11 +787,14 @@ export class GarageMode implements AppMode {
       return;
     }
 
-    const activeStand = this.stands.find((s) => s.id === this.selectedStandId) ?? this.stands[0];
-    const standOpts = this.stands
+    const petStandIds = new Set(['oreo-lounge', 'kiara-corner', 'noah-corner', 'minnie-corner']);
+    const assignableStands = this.stands.filter((s) => !petStandIds.has(s.id));
+    const activeStand = assignableStands.find((s) => s.id === this.selectedStandId) ?? assignableStands[0];
+    const standOpts = assignableStands
       .map((s) => `<option value="${s.id}" ${s.id === activeStand.id ? 'selected' : ''}>${s.label}</option>`)
       .join('');
     const vehicleOpts = this.catalog
+      .filter((b) => b.kind !== 'CAT' && b.kind !== 'DOG')
       .map((b) => `<option value="${b.id}" ${b.id === activeStand.vehicleId ? 'selected' : ''}>[${b.kind}] ${b.name}</option>`)
       .join('');
 
@@ -755,8 +863,9 @@ export class GarageMode implements AppMode {
     if (this.inspected) {
       const target = this.inspected.focusPos;
       const dist = this.inspected.blueprint.inspectDist;
+      const isPetInspect = this.inspected.blueprint.kind === 'CAT' || this.inspected.blueprint.kind === 'DOG';
       const cx = target.x + Math.sin(this.inspectYaw) * Math.cos(this.inspectPitch) * dist;
-      const cy = target.y + Math.sin(this.inspectPitch) * dist + 0.35;
+      const cy = target.y + Math.sin(this.inspectPitch) * dist + (isPetInspect ? 0.14 : 0.35);
       const cz = target.z + Math.cos(this.inspectYaw) * Math.cos(this.inspectPitch) * dist;
 
       ctx.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
