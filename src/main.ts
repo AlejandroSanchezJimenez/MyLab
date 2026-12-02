@@ -32,36 +32,75 @@ const modes = new Map<ModeId, AppMode>([
 
 let currentMode: AppMode | null = null;
 
+const modeLoader = document.getElementById('mode-loader') as HTMLElement;
+const modeLoaderTitle = document.getElementById('mode-loader-title') as HTMLElement;
+const modeLoaderBar = document.getElementById('mode-loader-bar') as HTMLElement;
+
+let isSwitching = false;
+
 function switchMode(id: ModeId): void {
   const next = modes.get(id);
-  if (!next || currentMode?.id === id) return;
+  if (!next || currentMode?.id === id || isSwitching) return;
 
+  isSwitching = true;
   audio.playTransition();
 
-  if (currentMode) {
-    currentMode.dispose(engine.context);
-  }
+  const performSwitch = () => {
+    if (currentMode) {
+      currentMode.dispose(engine.context);
+    }
 
-  engine.resetPostFX();
-  currentMode = next;
-  hudModeTag.textContent = next.label;
+    engine.resetPostFX();
+    currentMode = next;
+    hudModeTag.textContent = next.label;
+
+    if (id === 'hub') {
+      hubOverlay.classList.remove('hidden');
+      modeHud.classList.add('hidden');
+      btnBackHub.classList.add('hidden');
+      gsap.fromTo(
+        '.hub-hero, .mode-card',
+        { opacity: 0, y: 24 },
+        { opacity: 1, y: 0, duration: 0.55, stagger: 0.08, ease: 'power3.out' }
+      );
+    } else {
+      hubOverlay.classList.add('hidden');
+      modeHud.classList.remove('hidden');
+      btnBackHub.classList.remove('hidden');
+    }
+
+    currentMode.init(engine.context);
+  };
 
   if (id === 'hub') {
-    hubOverlay.classList.remove('hidden');
-    modeHud.classList.add('hidden');
-    btnBackHub.classList.add('hidden');
-    gsap.fromTo(
-      '.hub-hero, .mode-card',
-      { opacity: 0, y: 24 },
-      { opacity: 1, y: 0, duration: 0.55, stagger: 0.08, ease: 'power3.out' }
-    );
-  } else {
-    hubOverlay.classList.add('hidden');
-    modeHud.classList.remove('hidden');
-    btnBackHub.classList.remove('hidden');
+    performSwitch();
+    isSwitching = false;
+    return;
   }
 
-  currentMode.init(engine.context);
+  // Show smooth loader so heavy 3D scenes (like Garage) never cause a raw hitch
+  modeLoaderTitle.textContent = next.label;
+  modeLoaderBar.style.width = '15%';
+  modeLoader.classList.remove('hidden');
+  gsap.fromTo(modeLoader, { opacity: 0 }, { opacity: 1, duration: 0.22, ease: 'power2.out' });
+
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      modeLoaderBar.style.width = '65%';
+      performSwitch();
+      modeLoaderBar.style.width = '100%';
+      gsap.to(modeLoader, {
+        opacity: 0,
+        duration: 0.35,
+        delay: 0.12,
+        ease: 'power2.out',
+        onComplete: () => {
+          modeLoader.classList.add('hidden');
+          isSwitching = false;
+        },
+      });
+    }, 60);
+  });
 }
 
 // Custom Cursor

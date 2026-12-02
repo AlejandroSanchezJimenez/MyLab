@@ -1,260 +1,786 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AppMode, EngineContext } from '../core/types';
+import { buildTunerCar, TUNER_CARS } from '../models/TunerCar';
+import { buildYamahaM1 } from '../models/YamahaM1';
+import { buildVoge525AC } from '../models/Voge525AC';
+import { MOTOGP_RIDERS } from '../data/riders';
 
-type ShaderPreset = 'carbon' | 'holographic' | 'anodized' | 'laser';
-type ShapePreset = 'speedform' | 'helmet' | 'torus';
+interface VehicleBlueprint {
+  id: string;
+  name: string;
+  subtitle: string;
+  kind: 'CAR' | 'MOTO';
+  yOffset: number; // height offset above platform surface
+  inspectDist: number;
+  stats: {
+    power: string;
+    torque: string;
+    zeroToHundred: string;
+    engine: string;
+    topSpeed: string;
+  };
+  create: () => {
+    root: THREE.Group;
+    underglow?: { mesh: THREE.Mesh; light: THREE.PointLight };
+  };
+}
+
+interface GarageStand {
+  id: string;
+  label: string;
+  pos: [number, number, number]; // surface center where vehicle sits
+  rotY: number;
+  elevated: boolean;
+  vehicleId: string;
+}
+
+interface ActiveStandVehicle {
+  stand: GarageStand;
+  blueprint: VehicleBlueprint;
+  group: THREE.Group;
+  focusPos: THREE.Vector3;
+  underglow?: { mesh: THREE.Mesh; light: THREE.PointLight };
+}
+
+function buildVehicleCatalog(): VehicleBlueprint[] {
+  const list: VehicleBlueprint[] = [];
+
+  for (const carSpec of TUNER_CARS) {
+    list.push({
+      id: carSpec.id,
+      name: carSpec.name,
+      subtitle: carSpec.subtitle,
+      kind: 'CAR',
+      yOffset: 0,
+      inspectDist: 4.5,
+      stats: carSpec.stats,
+      create: () => {
+        const c = buildTunerCar(carSpec);
+        return { root: c.root, underglow: { mesh: c.underglowMesh, light: c.underglowLight } };
+      },
+    });
+  }
+
+  list.push({
+    id: 'voge-525ac',
+    name: 'VOGE 525 AC',
+    subtitle: 'PERSONAL GARAGE // NEO-RETRO ROADSTER',
+    kind: 'MOTO',
+    yOffset: 0,
+    inspectDist: 2.35,
+    stats: {
+      power: '47.6 HP @ 8,500 RPM',
+      torque: '44.5 NM @ 7,000 RPM',
+      zeroToHundred: '4.9 SEC',
+      engine: '494cc PARALLEL-TWIN DOHC',
+      topSpeed: '175 KM/H',
+    },
+    create: () => ({ root: buildVoge525AC() }),
+  });
+
+  const motoIds = [
+    { id: 'quartararo-20', power: '290+ HP @ 16,500 RPM', torque: '125 NM', z100: '2.5 SEC', eng: '1000cc INLINE-4 CROSSPLANE', top: '358 KM/H' },
+    { id: 'marquez-honda-93', power: '295+ HP @ 16,500 RPM', torque: '128 NM', z100: '2.5 SEC', eng: '1000cc V4 FACTORY HRC', top: '360 KM/H' },
+    { id: 'bagnaia-63', power: '300+ HP @ 16,800 RPM', torque: '130 NM', z100: '2.4 SEC', eng: '1000cc DESMODROMIC V4', top: '364 KM/H' },
+  ];
+
+  for (const m of motoIds) {
+    const rider = MOTOGP_RIDERS.find((r) => r.id === m.id)!;
+    list.push({
+      id: `moto-${rider.id}`,
+      name: `${rider.bikeName} #${rider.number}`,
+      subtitle: `${rider.name} // ${rider.team}`,
+      kind: 'MOTO',
+      yOffset: 0.60,
+      inspectDist: 2.5,
+      stats: {
+        power: m.power,
+        torque: m.torque,
+        zeroToHundred: m.z100,
+        engine: m.eng,
+        topSpeed: m.top,
+      },
+      create: () => ({ root: buildYamahaM1(rider).root }),
+    });
+  }
+
+  return list;
+}
+
+function createBannerTexture(title: string, bg: string, fg: string, accent: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 192);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 176);
+  ctx.fillStyle = fg;
+  ctx.font = '900 74px Orbitron, Arial Black, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, 98);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createDynoScreenTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 256, 160);
+  const bars = [40, 68, 92, 118, 134, 142, 128, 105, 84];
+  bars.forEach((h, i) => {
+    ctx.fillStyle = i > 5 ? '#ff2e63' : '#00eaff';
+    ctx.fillRect(22 + i * 24, 145 - h, 16, h);
+  });
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('DYNOJET // HP/RPM', 14, 20);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export class GarageMode implements AppMode {
   public readonly id = 'garage' as const;
-  public readonly label = 'GARAGE // MATERIAL LAB';
+  public readonly label = 'GARAGE // UNDERGROUND';
 
   private group = new THREE.Group();
-  private heroMesh!: THREE.Mesh;
-  private pedestalRing!: THREE.Mesh;
-  private cursorLight!: THREE.PointLight;
-  private shaderMat!: THREE.ShaderMaterial;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private catalog: VehicleBlueprint[] = buildVehicleCatalog();
+  private stands: GarageStand[] = [
+    { id: 'front-left', label: 'STAND 01 · FRONT LEFT', pos: [-4.4, 0, 3.8], rotY: 0.55, elevated: false, vehicleId: 'charger-toretto' },
+    { id: 'front-right', label: 'STAND 02 · FRONT RIGHT', pos: [4.4, 0, 3.8], rotY: -0.55, elevated: false, vehicleId: 'rx7-veilside' },
+    { id: 'center-lift', label: 'STAND 03 · CENTER DYNO LIFT', pos: [0, 1.15, -6.2], rotY: Math.PI / 2, elevated: true, vehicleId: 'skyline-r34' },
+    { id: 'side-l1', label: 'STAND 04 · LEFT FRONT LIFT', pos: [-11.8, 0.85, 1.0], rotY: 1.05, elevated: true, vehicleId: 'voge-525ac' },
+    { id: 'side-l2', label: 'STAND 05 · LEFT REAR LIFT', pos: [-11.8, 0.85, -6.6], rotY: 0.78, elevated: true, vehicleId: 'moto-quartararo-20' },
+    { id: 'side-r1', label: 'STAND 06 · RIGHT FRONT LIFT', pos: [11.8, 0.85, 1.0], rotY: -1.05, elevated: true, vehicleId: 'moto-marquez-honda-93' },
+    { id: 'side-r2', label: 'STAND 07 · RIGHT REAR LIFT', pos: [11.8, 0.85, -6.6], rotY: -0.78, elevated: true, vehicleId: 'moto-bagnaia-63' },
+  ];
+  private activeVehicles: ActiveStandVehicle[] = [];
+  private selectedStandId = 'side-l1';
+  private raycaster = new THREE.Raycaster();
 
-  private activeShader: ShaderPreset = 'carbon';
-  private activeShape: ShapePreset = 'speedform';
+  // Walk / Free-Roam state
+  private walkPos = new THREE.Vector3(0, 1.65, 9.2);
+  private walkYaw = 0;
+  private walkPitch = -0.05;
+  private keys = new Set<string>();
+  private dragging = false;
+  private dragDist = 0;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
+
+  // Inspect state
+  private inspected: ActiveStandVehicle | null = null;
+  private nearestVehicle: ActiveStandVehicle | null = null;
+  private inspectYaw = 0.65;
+  private inspectPitch = 0.22;
+  private underglowOn = true;
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    this.keys.add(e.code);
+    if (e.code === 'KeyE' && !this.inspected && this.nearestVehicle) {
+      this.enterInspect(this.nearestVehicle);
+    }
+    if (e.code === 'Escape' && this.inspected) {
+      this.exitInspect();
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, select, .garage-panel, .garage-dock, .garage-stand-bar, .hud-topbar')) return;
+    this.dragging = true;
+    this.dragDist = 0;
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (document.pointerLockElement === this.ctxRef.renderer.domElement && !this.inspected) {
+      this.walkYaw -= e.movementX * 0.0022;
+      this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - e.movementY * 0.0022, -0.65, 0.55);
+      return;
+    }
+
+    if (!this.dragging) return;
+    const dx = e.clientX - this.lastMouseX;
+    const dy = e.clientY - this.lastMouseY;
+    this.dragDist += Math.hypot(dx, dy);
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+
+    if (this.inspected) {
+      this.inspectYaw += dx * 0.006;
+      this.inspectPitch = THREE.MathUtils.clamp(this.inspectPitch + dy * 0.004, 0.06, 0.75);
+    } else {
+      this.walkYaw += dx * 0.004;
+      this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - dy * 0.003, -0.45, 0.45);
+    }
+  };
+
+  private onPointerUp = () => {
+    this.dragging = false;
+  };
+
+  private onPointerLockChange = () => {
+    const locked = document.pointerLockElement === this.ctxRef.renderer.domElement;
+    const cursorEl = document.getElementById('custom-cursor');
+    const crosshairEl = document.getElementById('fps-crosshair');
+    if (cursorEl) cursorEl.style.display = locked ? 'none' : '';
+    if (crosshairEl) crosshairEl.classList.toggle('hidden', !locked);
+  };
+
+  private onBlur = () => {
+    this.keys.clear();
+    this.dragging = false;
+  };
+
+  private ctxRef!: EngineContext;
+
+  private onCanvasClick = (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, select, .garage-panel, .garage-dock, .garage-stand-bar, .hud-topbar')) return;
+    if (this.inspected || this.dragDist > 8) return;
+
+    const canvas = this.ctxRef.renderer.domElement;
+    const isLocked = document.pointerLockElement === canvas;
+
+    const ndc = isLocked
+      ? new THREE.Vector2(0, 0)
+      : new THREE.Vector2(
+          (e.clientX / window.innerWidth) * 2 - 1,
+          -(e.clientY / window.innerHeight) * 2 + 1
+        );
+    this.raycaster.setFromCamera(ndc, this.ctxRef.camera);
+
+    for (const v of this.activeVehicles) {
+      const hits = this.raycaster.intersectObject(v.group, true);
+      if (hits.length > 0) {
+        this.ctxRef.audio.playClick();
+        this.enterInspect(v);
+        return;
+      }
+    }
+
+    if (!isLocked) {
+      canvas.requestPointerLock?.();
+    }
+  };
 
   public init(ctx: EngineContext): void {
-    ctx.scene.background = new THREE.Color(0x05070c);
-    ctx.scene.fog = new THREE.FogExp2(0x05070c, 0.06);
-    ctx.camera.fov = 48;
+    this.ctxRef = ctx;
+    this.activeVehicles = [];
+    this.inspected = null;
+    this.nearestVehicle = null;
+    this.walkPos.set(0, 1.65, 9.2);
+    this.walkYaw = 0;
+    this.walkPitch = -0.05;
+    this.underglowOn = true;
+
+    ctx.scene.background = new THREE.Color(0x090807);
+    ctx.scene.fog = new THREE.FogExp2(0x090807, 0.018);
+
+    const pmrem = new THREE.PMREMGenerator(ctx.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(roomEnv, 0.04);
+    ctx.scene.environment = this.envRT.texture;
+    ctx.scene.environmentIntensity = 0.45;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    ctx.camera.fov = 58;
     ctx.camera.updateProjectionMatrix();
-    ctx.camera.position.set(0, 1.35, 4.6);
 
     ctx.setPostFX({
-      chromaticAberration: 0.0015,
+      chromaticAberration: 0.0012,
       vignette: 0.42,
-      filmGrain: 0.025,
-      glitchIntensity: 0.0,
-      scanlineIntensity: 0.0,
-      amberTint: 0.0,
-      bloomStrength: 0.65,
+      filmGrain: 0.022,
+      glitchIntensity: 0,
+      scanlineIntensity: 0,
+      amberTint: 0.08,
+      bloomStrength: 0.20,
     });
 
-    // Showroom Lighting
-    const ambient = new THREE.AmbientLight(0x1b2436, 1.5);
-    const topSpot = new THREE.SpotLight(0xffffff, 24, 15, Math.PI / 4, 0.5, 1.2);
-    topSpot.position.set(0, 5.5, 1.5);
+    ctx.audio.setGarageMusic(true);
 
-    this.cursorLight = new THREE.PointLight(0x00eaff, 14, 10, 1.5);
-    this.cursorLight.position.set(2, 1.5, 2.5);
-    this.group.add(ambient, topSpot, this.cursorLight);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    ctx.renderer.domElement.addEventListener('click', this.onCanvasClick);
 
-    // Reflective Showroom Floor
-    const floorGeo = new THREE.CircleGeometry(12, 64);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x070a10,
-      metalness: 0.92,
-      roughness: 0.16,
-    });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -1.25;
-    this.group.add(floor);
-
-    const grid = new THREE.GridHelper(20, 28, 0x00eaff, 0x0f1726);
-    grid.position.y = -1.24;
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.25;
-    this.group.add(grid);
-
-    // Pedestal neon ring
-    const ringGeo = new THREE.TorusGeometry(1.55, 0.015, 12, 96);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x00eaff });
-    this.pedestalRing = new THREE.Mesh(ringGeo, ringMat);
-    this.pedestalRing.rotation.x = Math.PI / 2;
-    this.pedestalRing.position.y = -1.22;
-    this.group.add(this.pedestalRing);
-
-    // Custom Multi-Mode Material Shader
-    this.shaderMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uMode: { value: 0 }, // 0: carbon, 1: holographic, 2: anodized, 3: laser
-        uLightPos: { value: new THREE.Vector3(2, 1.5, 2.5) },
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        varying vec2 vUv;
-
-        void main() {
-          vUv = uv;
-          vec4 worldPos = modelMatrix * vec4(position, 1.0);
-          vWorldPos = worldPos.xyz;
-          vNormal = normalize(mat3(modelMatrix) * normal);
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform int uMode;
-        uniform vec3 uLightPos;
-        varying vec3 vNormal;
-        varying vec3 vWorldPos;
-        varying vec2 vUv;
-
-        vec3 rainbow(float t) {
-          return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
-        }
-
-        void main() {
-          vec3 N = normalize(vNormal);
-          vec3 V = normalize(cameraPosition - vWorldPos);
-          vec3 L = normalize(uLightPos - vWorldPos);
-          vec3 H = normalize(V + L);
-
-          float diff = max(dot(N, L), 0.0);
-          float spec = pow(max(dot(N, H), 0.0), 48.0);
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-
-          vec3 col = vec3(0.0);
-
-          if (uMode == 0) {
-            // 0: Carbon Fiber Twill Weave + Clearcoat
-            vec2 weaveUv = vUv * vec2(48.0, 48.0);
-            float diag = sin(weaveUv.x + weaveUv.y) * sin(weaveUv.x - weaveUv.y);
-            float pattern = smoothstep(-0.2, 0.2, diag);
-            vec3 fiber = mix(vec3(0.03, 0.035, 0.045), vec3(0.12, 0.13, 0.16), pattern);
-            col = fiber * (0.35 + diff * 0.8) + vec3(0.85, 0.92, 1.0) * spec * 1.15 + vec3(0.0, 0.85, 1.0) * fresnel * 0.28;
-          } else if (uMode == 1) {
-            // 1: Holographic Iridescent Thin-Film
-            float shift = dot(N, V) * 1.6 + vWorldPos.y * 0.35 + uTime * 0.25;
-            vec3 iri = rainbow(shift);
-            float scan = smoothstep(0.4, 0.9, sin(vWorldPos.y * 28.0 - uTime * 4.0) * 0.5 + 0.5);
-            col = mix(vec3(0.05, 0.08, 0.14), iri, 0.45 + fresnel * 0.65);
-            col += iri * spec * 1.1 + vec3(0.2, 0.95, 1.0) * scan * 0.12;
-          } else if (uMode == 2) {
-            // 2: Anodized Titanium / Crimson-Cobalt
-            vec3 base = mix(vec3(0.08, 0.12, 0.32), vec3(0.62, 0.08, 0.28), N.y * 0.5 + 0.5);
-            float brushed = sin(vUv.x * 220.0) * 0.04;
-            col = (base + brushed) * (0.3 + diff * 0.9) + vec3(1.0, 0.82, 0.9) * spec * 1.25 + vec3(0.95, 0.25, 0.55) * fresnel * 0.6;
-          } else {
-            // 3: Wireframe Laser Grid
-            vec2 gridUv = abs(fract(vUv * 26.0 - 0.5) - 0.5) / fwidth(vUv * 26.0);
-            float line = 1.0 - min(min(gridUv.x, gridUv.y), 1.0);
-            float pulse = sin(vWorldPos.y * 5.0 - uTime * 3.5) * 0.5 + 0.5;
-            vec3 laserCol = mix(vec3(0.0, 0.95, 1.0), vec3(1.0, 0.18, 0.45), pulse);
-            col = vec3(0.02, 0.03, 0.06) + laserCol * line * 1.35 + laserCol * fresnel * 0.7;
-          }
-
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-
-    this.heroMesh = new THREE.Mesh(this.createGeometry('speedform'), this.shaderMat);
-    this.heroMesh.position.y = 0.2;
-    this.group.add(this.heroMesh);
+    this.buildWarehouseEnvironment();
+    this.populateAllStands();
 
     ctx.scene.add(this.group);
-
-    // Mount Garage HUD
-    ctx.hudContainer.innerHTML = `
-      <div class="garage-hud">
-        <div class="garage-panel">
-          <div class="panel-tag">SHADER MATERIAL SELECTOR</div>
-          <div class="garage-btn-group" id="garage-shaders">
-            <button class="g-btn active" data-shader="carbon" type="button">01 // CARBON FIBER</button>
-            <button class="g-btn" data-shader="holographic" type="button">02 // HOLOGRAPHIC</button>
-            <button class="g-btn" data-shader="anodized" type="button">03 // ANODIZED TITANIUM</button>
-            <button class="g-btn" data-shader="laser" type="button">04 // LASER GRID</button>
-          </div>
-
-          <div class="panel-tag" style="margin-top: 18px;">GEOMETRY SPECIMEN</div>
-          <div class="garage-btn-group garage-shapes" id="garage-shapes">
-            <button class="g-btn active" data-shape="speedform" type="button">SPEEDFORM</button>
-            <button class="g-btn" data-shape="helmet" type="button">AERO CORE</button>
-            <button class="g-btn" data-shape="torus" type="button">KINETIC RING</button>
-          </div>
-          <div class="garage-hint">MOVE CURSOR TO CONTROL DYNAMIC SHOWROOM LIGHT</div>
-        </div>
-      </div>
-    `;
-
-    this.bindHudEvents(ctx);
+    this.renderHud();
   }
 
-  private createGeometry(shape: ShapePreset): THREE.BufferGeometry {
-    switch (shape) {
-      case 'helmet':
-        return new THREE.IcosahedronGeometry(1.05, 5);
-      case 'torus':
-        return new THREE.TorusGeometry(0.88, 0.34, 48, 128);
-      case 'speedform':
-      default:
-        return new THREE.TorusKnotGeometry(0.75, 0.26, 200, 36, 2, 3);
+  private buildWarehouseEnvironment(): void {
+    // Balanced warm warehouse lighting (no blinding glare)
+    const ambient = new THREE.AmbientLight(0x3a3026, 0.72);
+    const mainSpot = new THREE.SpotLight(0xffdca8, 28, 34, Math.PI / 2.5, 0.6, 1.1);
+    mainSpot.position.set(0, 8.8, 3.0);
+    const dynoSpot = new THREE.SpotLight(0xdbeafe, 32, 26, Math.PI / 2.8, 0.6, 1.1);
+    dynoSpot.position.set(0, 8.6, -6.2);
+    const leftSpot = new THREE.SpotLight(0xffe8c8, 26, 26, Math.PI / 2.6, 0.6, 1.1);
+    leftSpot.position.set(-11.8, 7.6, -2.8);
+    const rightSpot = new THREE.SpotLight(0xffe8c8, 26, 26, Math.PI / 2.6, 0.6, 1.1);
+    rightSpot.position.set(11.8, 7.6, -2.8);
+    this.group.add(ambient, mainSpot, dynoSpot, leftSpot, rightSpot);
+
+    // Concrete / Epoxy Garage Floor (38x30)
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(38, 30),
+      new THREE.MeshStandardMaterial({ color: 0x221d18, roughness: 0.48, metalness: 0.18 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    this.group.add(floor);
+
+    // Warehouse Walls
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2b231b, roughness: 0.82, metalness: 0.2 });
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(38, 9.5), wallMat);
+    backWall.position.set(0, 4.75, -12.5);
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(30, 9.5), wallMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-16.5, 4.75, 0);
+    const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(30, 9.5), wallMat);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(16.5, 4.75, 0);
+    this.group.add(backWall, leftWall, rightWall);
+
+    // Steel Wall Pillars & Overhead Roof Trusses + Hanging Shop Lamps
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.5, metalness: 0.72 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
+    for (const tz of [-10, -4, 2, 8]) {
+      const truss = new THREE.Mesh(new THREE.BoxGeometry(33, 0.28, 0.35), steelMat);
+      truss.position.set(0, 9.1, tz);
+      this.group.add(truss);
+
+      for (const lx of [-10, 0, 10]) {
+        const fixture = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.28), lampMat);
+        fixture.position.set(lx, 8.9, tz);
+        this.group.add(fixture);
+      }
+    }
+    for (const px of [-16.3, 16.3]) {
+      for (const pz of [-10, -4, 2, 8]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 9.5, 0.35), steelMat);
+        pillar.position.set(px, 4.75, pz);
+        this.group.add(pillar);
+      }
+    }
+
+    // Yellow Workshop Safety Bay Lines on Floor
+    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xd97706 });
+    const bayStripes: [number, number, number, number][] = [
+      [0, -9.2, 7.6, 0.08],
+      [0, -3.2, 7.6, 0.08],
+      [-4.4, 6.4, 3.6, 0.07],
+      [4.4, 6.4, 3.6, 0.07],
+    ];
+    for (const [bx, bz, bw, bd] of bayStripes) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(bw, bd), hazardMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(bx, 0.01, bz);
+      this.group.add(line);
+    }
+
+    // 10 Sponsor Banners around Back & Side Walls
+    const banners: { title: string; bg: string; fg: string; accent: string; pos: [number, number, number]; rotY?: number }[] = [
+      { title: 'SPARCO', bg: '#0b2d6b', fg: '#ffffff', accent: '#38bdf8', pos: [-0.5, 6.4, -12.4] },
+      { title: 'HKS', bg: '#111827', fg: '#eab308', accent: '#a855f7', pos: [4.6, 6.4, -12.4] },
+      { title: 'TOYO', bg: '#0f2e6e', fg: '#ffffff', accent: '#60a5fa', pos: [4.6, 4.7, -12.4] },
+      { title: 'KONI', bg: '#b91c1c', fg: '#fef08a', accent: '#ffffff', pos: [-5.6, 5.4, -12.4] },
+      { title: 'H&R', bg: '#e2e8f0', fg: '#1e293b', accent: '#ef4444', pos: [9.8, 6.4, -12.4] },
+      { title: 'AKRAPOVIC', bg: '#18181b', fg: '#ef4444', accent: '#f59e0b', pos: [-10.6, 6.4, -12.4] },
+      { title: 'NOS', bg: '#0c1c3d', fg: '#00eaff', accent: '#ff2e63', pos: [-16.4, 5.6, -3.2], rotY: Math.PI / 2 },
+      { title: 'MICHELIN', bg: '#1e3a8a', fg: '#facc15', accent: '#ffffff', pos: [-16.4, 5.6, 3.2], rotY: Math.PI / 2 },
+      { title: 'BREMBO', bg: '#7f1d1d', fg: '#ffffff', accent: '#f87171', pos: [16.4, 5.6, -3.2], rotY: -Math.PI / 2 },
+      { title: 'MOTUL', bg: '#991b1b', fg: '#ffffff', accent: '#facc15', pos: [16.4, 5.6, 3.2], rotY: -Math.PI / 2 },
+    ];
+    for (const b of banners) {
+      const mat = new THREE.MeshBasicMaterial({ map: createBannerTexture(b.title, b.bg, b.fg, b.accent) });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.15), mat);
+      mesh.position.set(...b.pos);
+      if (b.rotY) mesh.rotation.y = b.rotY;
+      this.group.add(mesh);
+    }
+
+    // Center Raised Hydraulic Dyno Lift (y = 1.15)
+    const dynoMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.42, metalness: 0.55 });
+    const trimMat = new THREE.MeshBasicMaterial({ color: 0x00aacc });
+
+    const dynoDeck = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.24, 3.2), dynoMat);
+    dynoDeck.position.set(0, 1.03, -6.2);
+    this.group.add(dynoDeck);
+
+    for (const [px, pz] of [[-1.9, -7.1], [1.9, -7.1], [-1.9, -5.3], [1.9, -5.3]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.92, 16), steelMat);
+      leg.position.set(px, 0.46, pz);
+      this.group.add(leg);
+    }
+
+    // 4 Raised Side Workshop Platforms (well separated at x = ±11.8, z = +1.0 and -6.6)
+    for (const stand of this.stands.filter((s) => s.id.startsWith('side-'))) {
+      const [sx, sy, sz] = stand.pos;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 4.4), steelMat);
+      deck.position.set(sx, sy - 0.08, sz);
+      deck.rotation.y = stand.rotY * 0.2;
+
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(3.44, 0.025, 4.44), trimMat);
+      edge.position.set(sx, sy - 0.01, sz);
+      edge.rotation.y = stand.rotY * 0.2;
+
+      for (const lx of [-1.4, 1.4]) {
+        for (const lz of [-1.8, 1.8]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, sy - 0.14, 12), steelMat);
+          post.position.set(sx + lx, (sy - 0.14) * 0.5, sz + lz);
+          this.group.add(post);
+        }
+      }
+      this.group.add(deck, edge);
+    }
+
+    // Olive-Green Mechanic Lockers along Back Wall
+    const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3f4f3c, roughness: 0.65, metalness: 0.3 });
+    for (let i = 0; i < 6; i++) {
+      const locker = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.5, 0.65), lockerMat);
+      locker.position.set(-2.2 + i * 0.9, 1.25, -11.9);
+      this.group.add(locker);
+    }
+
+    // Red Tool Chests, Workbenches & Dyno Console
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.4 });
+    const chestPositions: [number, number, number][] = [
+      [-1.5, 0.5, -3.5], [1.5, 0.5, -3.5],
+      [4.5, 0.5, -11.6], [5.8, 0.5, -11.6], [7.1, 0.5, -11.6],
+      [-7.5, 0.5, -11.6], [-8.8, 0.5, -11.6],
+      [-15.6, 0.5, -3.0], [15.6, 0.5, -3.0],
+    ];
+    for (const [cx, cy, cz] of chestPositions) {
+      const chest = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.68), redMat);
+      chest.position.set(cx, cy, cz);
+      this.group.add(chest);
+    }
+
+    // Stacked Oil Drums
+    for (const [dx, dz] of [[-14.8, -10.8], [-13.9, -10.8], [14.8, -10.8], [13.9, -10.8]]) {
+      for (let h = 0; h < 2; h++) {
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.9, 18), redMat);
+        drum.position.set(dx, 0.45 + h * 0.9, dz);
+        this.group.add(drum);
+      }
+    }
+
+    // Tire Stacks (Michelin/Toyo spare slicks in corners & beside lifts)
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.85 });
+    const tireStacks: [number, number, number][] = [
+      [-15.2, -7.8, 4], [-15.2, 4.8, 3],
+      [15.2, -7.8, 4], [15.2, 4.8, 3],
+      [-5.6, -11.2, 3], [9.2, -11.2, 3],
+    ];
+    for (const [tx, tz, count] of tireStacks) {
+      for (let t = 0; t < count; t++) {
+        const tire = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.12, 12, 24), tireMat);
+        tire.rotation.x = Math.PI / 2;
+        tire.position.set(tx, 0.12 + t * 0.24, tz);
+        this.group.add(tire);
+      }
+    }
+
+    // Blue NOS Nitrous Oxide Bottles next to Dyno & Front Cars
+    const nosMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.75, roughness: 0.2 });
+    for (const [nx, nz] of [[-2.6, -4.0], [-2.9, -4.0], [2.6, -4.0], [-7.2, 2.8], [7.2, 2.8]]) {
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.65, 16), nosMat);
+      bottle.position.set(nx, 0.325, nz);
+      this.group.add(bottle);
+    }
+
+    // Dyno Laptops
+    const screenMat = new THREE.MeshBasicMaterial({ map: createDynoScreenTexture() });
+    for (const [lx, ly, lz] of [[-1.5, 1.02, -3.5], [1.5, 1.02, -3.5]]) {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.03, 0.38), steelMat);
+      base.position.set(lx, ly, lz);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.34), screenMat);
+      scr.position.set(lx, ly + 0.18, lz - 0.18);
+      scr.rotation.x = -0.15;
+      this.group.add(base, scr);
     }
   }
 
-  private bindHudEvents(ctx: EngineContext): void {
-    const shaderBtns = ctx.hudContainer.querySelectorAll<HTMLButtonElement>('#garage-shaders .g-btn');
-    const modeMap: Record<ShaderPreset, number> = {
-      carbon: 0,
-      holographic: 1,
-      anodized: 2,
-      laser: 3,
-    };
+  private populateAllStands(): void {
+    for (const stand of this.stands) {
+      this.mountVehicleOnStand(stand);
+    }
+  }
 
-    shaderBtns.forEach((btn) => {
-      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
-      btn.addEventListener('click', () => {
-        ctx.audio.playClick();
-        const shader = btn.dataset.shader as ShaderPreset;
-        this.activeShader = shader;
-        this.shaderMat.uniforms.uMode.value = modeMap[shader];
-        shaderBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+  private mountVehicleOnStand(stand: GarageStand): void {
+    // Remove previous vehicle on this stand if present
+    const oldIdx = this.activeVehicles.findIndex((v) => v.stand.id === stand.id);
+    if (oldIdx !== -1) {
+      const old = this.activeVehicles[oldIdx];
+      if (this.inspected === old) this.inspected = null;
+      this.group.remove(old.group);
+      old.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
       });
+      this.activeVehicles.splice(oldIdx, 1);
+    }
+
+    const bp = this.catalog.find((b) => b.id === stand.vehicleId) ?? this.catalog[0];
+    const built = bp.create();
+    const [sx, sy, sz] = stand.pos;
+    built.root.position.set(sx, sy + bp.yOffset, sz);
+    built.root.rotation.y = stand.rotY;
+
+    if (built.underglow) {
+      built.underglow.mesh.visible = this.underglowOn;
+      built.underglow.light.intensity = this.underglowOn ? 6 : 0;
+    }
+
+    this.group.add(built.root);
+
+    this.activeVehicles.push({
+      stand,
+      blueprint: bp,
+      group: built.root,
+      focusPos: new THREE.Vector3(sx, sy + 0.72, sz),
+      underglow: built.underglow,
+    });
+  }
+
+  private enterInspect(v: ActiveStandVehicle): void {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    this.inspected = v;
+    this.selectedStandId = v.stand.id;
+    this.inspectYaw = 0.75;
+    this.inspectPitch = 0.24;
+    this.renderHud();
+  }
+
+  private exitInspect(): void {
+    this.inspected = null;
+    this.renderHud();
+  }
+
+  private renderHud(): void {
+    if (this.inspected) {
+      const v = this.inspected;
+      const bp = v.blueprint;
+      this.ctxRef.hudContainer.innerHTML = `
+        <div class="garage-hud">
+          <div class="garage-panel">
+            <div class="panel-tag">${v.stand.label} // ${bp.subtitle}</div>
+            <div class="garage-v-title">${bp.name}</div>
+            <div class="garage-specs">
+              <div><small>POWER</small><strong>${bp.stats.power}</strong></div>
+              <div><small>TORQUE</small><strong>${bp.stats.torque}</strong></div>
+              <div><small>0-100 KM/H</small><strong>${bp.stats.zeroToHundred}</strong></div>
+              <div><small>TOP SPEED</small><strong>${bp.stats.topSpeed}</strong></div>
+              <div class="span-2"><small>ENGINE</small><strong>${bp.stats.engine}</strong></div>
+            </div>
+            <div class="garage-btn-row">
+              ${v.underglow ? `<button class="g-btn" id="btn-underglow" type="button">NEON UNDERGLOW: ${this.underglowOn ? 'ON' : 'OFF'}</button>` : ''}
+              <button class="g-btn active" id="btn-exit-inspect" type="button">← WALK GARAGE [ESC]</button>
+            </div>
+            <div class="garage-hint">DRAG MOUSE TO ORBIT 360° AROUND VEHICLE</div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('btn-exit-inspect')?.addEventListener('click', () => {
+        this.ctxRef.audio.playClick();
+        this.exitInspect();
+      });
+
+      document.getElementById('btn-underglow')?.addEventListener('click', (e) => {
+        this.ctxRef.audio.playClick();
+        this.underglowOn = !this.underglowOn;
+        for (const item of this.activeVehicles) {
+          if (item.underglow) {
+            item.underglow.mesh.visible = this.underglowOn;
+            item.underglow.light.intensity = this.underglowOn ? 6 : 0;
+          }
+        }
+        (e.currentTarget as HTMLButtonElement).textContent = `NEON UNDERGLOW: ${this.underglowOn ? 'ON' : 'OFF'}`;
+      });
+      return;
+    }
+
+    const activeStand = this.stands.find((s) => s.id === this.selectedStandId) ?? this.stands[0];
+    const standOpts = this.stands
+      .map((s) => `<option value="${s.id}" ${s.id === activeStand.id ? 'selected' : ''}>${s.label}</option>`)
+      .join('');
+    const vehicleOpts = this.catalog
+      .map((b) => `<option value="${b.id}" ${b.id === activeStand.vehicleId ? 'selected' : ''}>[${b.kind}] ${b.name}</option>`)
+      .join('');
+
+    const dockButtons = this.activeVehicles
+      .map(
+        (v) => `<button class="dock-btn" data-vid="${v.stand.id}" type="button">
+          <small>${v.stand.label.split(' · ')[0]} · ${v.blueprint.kind}</small>
+          <strong>${v.blueprint.name}</strong>
+        </button>`
+      )
+      .join('');
+
+    this.ctxRef.hudContainer.innerHTML = `
+      <div class="fps-crosshair hidden" id="fps-crosshair"></div>
+
+      <div class="garage-stand-bar">
+        <div class="panel-tag" style="margin-bottom: 6px;">STAND ASSIGNMENT // PLACE ANY VEHICLE</div>
+        <div class="stand-selects">
+          <select id="stand-slot-select" class="circuit-select" aria-label="Select stand">${standOpts}</select>
+          <select id="stand-vehicle-select" class="circuit-select" aria-label="Select vehicle">${vehicleOpts}</select>
+        </div>
+      </div>
+
+      <div class="garage-walk-hud">
+        <div class="garage-prompt hidden" id="garage-prompt"></div>
+        <div class="garage-walk-hint">
+          <span>WASD</span> WALK &nbsp;|&nbsp; <span>CLICK FLOOR</span> FPS MOUSE LOOK (ESC TO UNLOCK) &nbsp;|&nbsp; <span>CLICK VEHICLE</span> INSPECT
+        </div>
+        <div class="garage-dock">${dockButtons}</div>
+      </div>
+    `;
+
+    const slotSel = document.getElementById('stand-slot-select') as HTMLSelectElement | null;
+    const vehSel = document.getElementById('stand-vehicle-select') as HTMLSelectElement | null;
+
+    slotSel?.addEventListener('change', () => {
+      this.ctxRef.audio.playClick();
+      this.selectedStandId = slotSel.value;
+      const st = this.stands.find((s) => s.id === this.selectedStandId);
+      if (st && vehSel) vehSel.value = st.vehicleId;
+      slotSel.blur();
     });
 
-    const shapeBtns = ctx.hudContainer.querySelectorAll<HTMLButtonElement>('#garage-shapes .g-btn');
-    shapeBtns.forEach((btn) => {
-      btn.addEventListener('mouseenter', () => ctx.audio.playHover());
+    vehSel?.addEventListener('change', () => {
+      this.ctxRef.audio.playClick();
+      const st = this.stands.find((s) => s.id === this.selectedStandId);
+      if (st) {
+        st.vehicleId = vehSel.value;
+        this.mountVehicleOnStand(st);
+        this.renderHud();
+      }
+      vehSel.blur();
+    });
+
+    this.ctxRef.hudContainer.querySelectorAll<HTMLButtonElement>('.dock-btn').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => this.ctxRef.audio.playHover());
       btn.addEventListener('click', () => {
-        ctx.audio.playClick();
-        const shape = btn.dataset.shape as ShapePreset;
-        if (shape === this.activeShape) return;
-        this.activeShape = shape;
-        this.heroMesh.geometry.dispose();
-        this.heroMesh.geometry = this.createGeometry(shape);
-        shapeBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        this.ctxRef.audio.playClick();
+        const found = this.activeVehicles.find((v) => v.stand.id === btn.dataset.vid);
+        if (found) this.enterInspect(found);
       });
     });
   }
 
-  public update(dt: number, elapsed: number, ctx: EngineContext): void {
-    this.shaderMat.uniforms.uTime.value = elapsed;
+  public update(dt: number, _elapsed: number, ctx: EngineContext): void {
+    if (this.inspected) {
+      const target = this.inspected.focusPos;
+      const dist = this.inspected.blueprint.inspectDist;
+      const cx = target.x + Math.sin(this.inspectYaw) * Math.cos(this.inspectPitch) * dist;
+      const cy = target.y + Math.sin(this.inspectPitch) * dist + 0.35;
+      const cz = target.z + Math.cos(this.inspectYaw) * Math.cos(this.inspectPitch) * dist;
 
-    // Cursor-controlled showroom light
-    const lx = ctx.pointer.x * 3.8;
-    const ly = 1.4 + ctx.pointer.y * 2.2;
-    this.cursorLight.position.set(lx, ly, 2.8);
-    this.shaderMat.uniforms.uLightPos.value.copy(this.cursorLight.position);
+      ctx.camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
+      ctx.camera.lookAt(target);
+      return;
+    }
 
-    const lightColor =
-      this.activeShader === 'anodized'
-        ? 0xff2e63
-        : this.activeShader === 'holographic'
-        ? 0xa855f7
-        : 0x00eaff;
-    this.cursorLight.color.setHex(lightColor);
-    (this.pedestalRing.material as THREE.MeshBasicMaterial).color.setHex(lightColor);
+    const forward = new THREE.Vector3(-Math.sin(this.walkYaw), 0, -Math.cos(this.walkYaw));
+    const right = new THREE.Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw));
+    const move = new THREE.Vector3();
 
-    this.heroMesh.rotation.y += dt * 0.42;
-    this.heroMesh.rotation.x = Math.sin(elapsed * 0.6) * 0.15;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.add(forward);
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(forward);
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
 
-    ctx.camera.position.x += (ctx.pointer.x * 0.9 - ctx.camera.position.x) * Math.min(1, dt * 4);
-    ctx.camera.position.y += (1.2 + ctx.pointer.y * 0.4 - ctx.camera.position.y) * Math.min(1, dt * 4);
-    ctx.camera.lookAt(0, 0.15, 0);
+    if (move.lengthSq() > 0) {
+      move.normalize().multiplyScalar(dt * 5.6);
+      this.walkPos.add(move);
+      this.walkPos.x = THREE.MathUtils.clamp(this.walkPos.x, -15.0, 15.0);
+      this.walkPos.z = THREE.MathUtils.clamp(this.walkPos.z, -11.0, 12.0);
+    }
+
+    ctx.camera.position.lerp(this.walkPos, Math.min(1, dt * 10));
+    const lookTarget = new THREE.Vector3(
+      this.walkPos.x - Math.sin(this.walkYaw) * 4,
+      this.walkPos.y + Math.sin(this.walkPitch) * 4,
+      this.walkPos.z - Math.cos(this.walkYaw) * 4
+    );
+    ctx.camera.lookAt(lookTarget);
+
+    let closest: ActiveStandVehicle | null = null;
+    let bestDist = 4.4;
+    for (const v of this.activeVehicles) {
+      const d = this.walkPos.distanceTo(v.focusPos);
+      if (d < bestDist) {
+        bestDist = d;
+        closest = v;
+      }
+    }
+    this.nearestVehicle = closest;
+
+    const promptEl = document.getElementById('garage-prompt');
+    if (promptEl) {
+      if (closest) {
+        promptEl.classList.remove('hidden');
+        promptEl.textContent = `PRESS [E] OR CLICK TO INSPECT: ${closest.blueprint.name}`;
+      } else {
+        promptEl.classList.add('hidden');
+      }
+    }
   }
 
   public dispose(ctx: EngineContext): void {
+    ctx.audio.setGarageMusic(false);
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    const cursorEl = document.getElementById('custom-cursor');
+    if (cursorEl) cursorEl.style.display = '';
+
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    ctx.renderer.domElement.removeEventListener('click', this.onCanvasClick);
+
     ctx.hudContainer.innerHTML = '';
+    ctx.scene.environment = null;
+    ctx.scene.environmentIntensity = 1.0;
+    this.envRT?.dispose();
+    this.envRT = null;
+
     ctx.scene.remove(this.group);
     this.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

@@ -32,6 +32,7 @@ export interface AudioController {
   playCrash: () => void;
   setMotoEngine: (active: boolean, speedNorm?: number, rpmNorm?: number) => void;
   setRealmAmbience: (realm: 'none' | 'cyberpunk' | 'witcher' | 'rdr2') => void;
+  setGarageMusic: (active: boolean) => void;
 }
 
 export interface AppMode {

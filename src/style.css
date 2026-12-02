@@ -89,13 +89,20 @@ body {
 }
 
 /* Boot Screen */
-.boot-screen {
+.boot-screen,
+.mode-loader {
   position: fixed;
   inset: 0;
   z-index: 500;
   background: #03050a;
   display: grid;
   place-items: center;
+}
+
+.mode-loader {
+  z-index: 400;
+  background: rgba(3, 5, 10, 0.94);
+  backdrop-filter: blur(10px);
 }
 
 .boot-content {
@@ -695,17 +702,165 @@ body {
 /* GARAGE HUD */
 .garage-hud {
   position: absolute;
-  left: 36px;
-  bottom: 36px;
+  left: 28px;
+  bottom: 28px;
   pointer-events: auto;
 }
 
 .garage-panel {
-  width: 310px;
+  width: 360px;
   background: var(--glass);
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
   padding: 20px;
+}
+
+.garage-v-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #ffffff;
+  margin-bottom: 14px;
+}
+
+.garage-specs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 14px;
+}
+
+.garage-specs .span-2 {
+  grid-column: span 2;
+}
+
+.garage-specs small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.garage-specs strong {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  color: var(--cyan);
+}
+
+.garage-btn-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fps-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--cyan);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 45;
+}
+
+.garage-stand-bar {
+  position: fixed;
+  top: 76px;
+  left: 28px;
+  width: 340px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  padding: 12px 14px;
+  pointer-events: auto;
+  z-index: 40;
+}
+
+.stand-selects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stand-selects .circuit-select {
+  margin-bottom: 0;
+}
+
+.garage-walk-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 22px;
+  gap: 10px;
+}
+
+.garage-prompt {
+  padding: 9px 18px;
+  background: rgba(0, 234, 255, 0.18);
+  border: 1px solid var(--cyan);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+  backdrop-filter: blur(10px);
+}
+
+.garage-walk-hint {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: rgba(232, 238, 247, 0.8);
+  background: rgba(4, 6, 11, 0.7);
+  padding: 5px 12px;
+}
+
+.garage-walk-hint span {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
+.garage-dock {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.dock-btn {
+  padding: 8px 12px;
+  background: var(--glass);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text);
+  font-family: var(--font-mono);
+  text-align: left;
+  backdrop-filter: blur(10px);
+  transition: all 0.2s ease;
+}
+
+.dock-btn small {
+  display: block;
+  font-size: 8px;
+  color: var(--cyan);
+  letter-spacing: 0.15em;
+}
+
+.dock-btn strong {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+}
+
+.dock-btn:hover {
+  border-color: var(--cyan);
+  transform: translateY(-3px);
 }
 
 .garage-btn-group {

@@ -16,6 +16,8 @@ export class AudioSynth implements AudioController {
   private windNoise: AudioBufferSourceNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+  private garageTimer: number | null = null;
+  private garageStep = 0;
 
   public isEnabled = false;
 
@@ -352,5 +354,97 @@ export class AudioSynth implements AudioController {
         this.droneGain.gain.setTargetAtTime(0.12, now, 0.25);
         break;
     }
+  }
+
+  /**
+   * Procedural 128 BPM Fast & Furious / NFS Underground style bass + breakbeat groove.
+   */
+  public setGarageMusic(active: boolean): void {
+    if (this.garageTimer !== null) {
+      window.clearInterval(this.garageTimer);
+      this.garageTimer = null;
+    }
+    if (!active) return;
+
+    // 16th-note step at 128 BPM (~117ms)
+    const bassNotes = [43.65, 43.65, 51.91, 43.65, 58.27, 43.65, 51.91, 65.41]; // F1, G#1, A#1, C2
+    const leadNotes = [349.23, 0, 415.3, 466.16, 349.23, 0, 523.25, 466.16];
+
+    this.garageTimer = window.setInterval(() => {
+      if (!this.isEnabled || !this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const step = this.garageStep % 16;
+      this.garageStep++;
+
+      // Punchy 808 kick on 0, 4, 8, 12 + syncopated 14
+      if (step % 4 === 0 || step === 14) {
+        const kick = this.ctx.createOscillator();
+        const kGain = this.ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(125, now);
+        kick.frequency.exponentialRampToValueAtTime(36, now + 0.12);
+        kGain.gain.setValueAtTime(0.45, now);
+        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        kick.connect(kGain);
+        kGain.connect(this.masterGain);
+        kick.start(now);
+        kick.stop(now + 0.17);
+      }
+
+      // Snare / clap on 4 and 12
+      if (step === 4 || step === 12) {
+        const len = Math.floor(this.ctx.sampleRate * 0.11);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1100;
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.22, now);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        src.connect(hp);
+        hp.connect(sGain);
+        sGain.connect(this.masterGain);
+        src.start(now);
+      }
+
+      // Driving Underground sawtooth bass on even steps
+      if (step % 2 === 0) {
+        const freq = bassNotes[(step / 2) % bassNotes.length];
+        const osc = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const bGain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(480, now);
+        flt.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+        bGain.gain.setValueAtTime(0.22, now);
+        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        osc.connect(flt);
+        flt.connect(bGain);
+        bGain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      }
+
+      // Tokyo-style lead synth pluck
+      const leadFreq = leadNotes[step % leadNotes.length];
+      if (leadFreq > 0 && step % 2 === 1) {
+        const lOsc = this.ctx.createOscillator();
+        const lGain = this.ctx.createGain();
+        lOsc.type = 'square';
+        lOsc.frequency.setValueAtTime(leadFreq, now);
+        lGain.gain.setValueAtTime(0.055, now);
+        lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        lOsc.connect(lGain);
+        lGain.connect(this.masterGain);
+        lOsc.start(now);
+        lOsc.stop(now + 0.11);
+      }
+    }, 117);
   }
 }

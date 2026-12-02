@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ASANJIM — Experimental 3D Frontend Lab</title>
+    <title>ASANJIM — My Lab</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -127,6 +127,17 @@
 
     <!-- MODE-SPECIFIC HUD CONTAINER -->
     <div id="mode-hud" class="mode-hud hidden"></div>
+
+    <!-- Smooth Mode Transition Loader -->
+    <div id="mode-loader" class="mode-loader hidden">
+      <div class="boot-content">
+        <div class="boot-logo" id="mode-loader-title">LOADING MODULE</div>
+        <div class="boot-sub" id="mode-loader-sub">PREPARING 3D SCENE &amp; TEXTURES...</div>
+        <div class="boot-bar-wrap">
+          <div class="boot-bar" id="mode-loader-bar"></div>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
