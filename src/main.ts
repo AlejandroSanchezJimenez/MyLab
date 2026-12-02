@@ -14,6 +14,8 @@ const hubOverlay = document.getElementById('hub-overlay') as HTMLElement;
 const btnAudio = document.getElementById('btn-audio') as HTMLButtonElement;
 const audioLabel = document.getElementById('audio-label') as HTMLElement;
 const audioEq = document.getElementById('audio-eq') as HTMLElement;
+const btnNextTrack = document.getElementById('btn-next-track') as HTMLButtonElement;
+const trackLabel = document.getElementById('track-label') as HTMLElement;
 const btnBackHub = document.getElementById('btn-back-hub') as HTMLButtonElement;
 const btnHome = document.getElementById('btn-home') as HTMLElement;
 const hudModeTag = document.getElementById('hud-mode-tag') as HTMLElement;
@@ -70,6 +72,13 @@ function switchMode(id: ModeId): void {
     }
 
     currentMode.init(engine.context);
+
+    if (id === 'garage') {
+      btnNextTrack.classList.remove('hidden');
+      trackLabel.textContent = audio.getGarageTrackTitle();
+    } else {
+      btnNextTrack.classList.add('hidden');
+    }
   };
 
   if (id === 'hub') {
@@ -125,6 +134,11 @@ btnAudio.addEventListener('click', async () => {
   const enabled = await audio.toggle();
   audioLabel.textContent = enabled ? 'AUDIO: ON' : 'AUDIO: OFF';
   audioEq.classList.toggle('active', enabled);
+});
+
+btnNextTrack.addEventListener('click', () => {
+  audio.playClick();
+  trackLabel.textContent = audio.nextGarageTrack();
 });
 
 btnBackHub.addEventListener('click', () => {

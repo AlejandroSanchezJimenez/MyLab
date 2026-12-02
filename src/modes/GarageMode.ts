@@ -165,6 +165,7 @@ export class GarageMode implements AppMode {
     { id: 'side-r2', label: 'STAND 07 · RIGHT REAR LIFT', pos: [11.8, 0.85, -6.6], rotY: -0.78, elevated: true, vehicleId: 'moto-bagnaia-63' },
   ];
   private activeVehicles: ActiveStandVehicle[] = [];
+  private colliders: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   private selectedStandId = 'side-l1';
   private raycaster = new THREE.Raycaster();
 
@@ -181,6 +182,7 @@ export class GarageMode implements AppMode {
   // Inspect state
   private inspected: ActiveStandVehicle | null = null;
   private nearestVehicle: ActiveStandVehicle | null = null;
+  private wasFpsLockedBeforeInspect = false;
   private inspectYaw = 0.65;
   private inspectPitch = 0.22;
   private underglowOn = true;
@@ -283,6 +285,7 @@ export class GarageMode implements AppMode {
   public init(ctx: EngineContext): void {
     this.ctxRef = ctx;
     this.activeVehicles = [];
+    this.colliders = [];
     this.inspected = null;
     this.nearestVehicle = null;
     this.walkPos.set(0, 1.65, 9.2);
@@ -332,18 +335,22 @@ export class GarageMode implements AppMode {
     this.renderHud();
   }
 
+  private addCollider(cx: number, cz: number, halfW: number, halfD: number): void {
+    const pad = 0.55; // player capsule radius
+    this.colliders.push({
+      minX: cx - halfW - pad,
+      maxX: cx + halfW + pad,
+      minZ: cz - halfD - pad,
+      maxZ: cz + halfD + pad,
+    });
+  }
+
   private buildWarehouseEnvironment(): void {
-    // Balanced warm warehouse lighting (no blinding glare)
-    const ambient = new THREE.AmbientLight(0x3a3026, 0.72);
-    const mainSpot = new THREE.SpotLight(0xffdca8, 28, 34, Math.PI / 2.5, 0.6, 1.1);
-    mainSpot.position.set(0, 8.8, 3.0);
-    const dynoSpot = new THREE.SpotLight(0xdbeafe, 32, 26, Math.PI / 2.8, 0.6, 1.1);
-    dynoSpot.position.set(0, 8.6, -6.2);
-    const leftSpot = new THREE.SpotLight(0xffe8c8, 26, 26, Math.PI / 2.6, 0.6, 1.1);
-    leftSpot.position.set(-11.8, 7.6, -2.8);
-    const rightSpot = new THREE.SpotLight(0xffe8c8, 26, 26, Math.PI / 2.6, 0.6, 1.1);
-    rightSpot.position.set(11.8, 7.6, -2.8);
-    this.group.add(ambient, mainSpot, dynoSpot, leftSpot, rightSpot);
+    // Fast, balanced warehouse lighting (Hemisphere + 1 Directional replaces 4 heavy SpotLights)
+    const hemi = new THREE.HemisphereLight(0xffe8c8, 0x221d18, 0.95);
+    const keyDir = new THREE.DirectionalLight(0xffeed6, 1.35);
+    keyDir.position.set(4, 10, 6);
+    this.group.add(hemi, keyDir);
 
     // Concrete / Epoxy Garage Floor (38x30)
     const floor = new THREE.Mesh(
@@ -365,27 +372,35 @@ export class GarageMode implements AppMode {
     rightWall.position.set(16.5, 4.75, 0);
     this.group.add(backWall, leftWall, rightWall);
 
-    // Steel Wall Pillars & Overhead Roof Trusses + Hanging Shop Lamps
+    // Instanced Steel Trusses, Wall Pillars & Hanging Shop Lamps (3 draw calls total)
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.5, metalness: 0.72 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
-    for (const tz of [-10, -4, 2, 8]) {
-      const truss = new THREE.Mesh(new THREE.BoxGeometry(33, 0.28, 0.35), steelMat);
-      truss.position.set(0, 9.1, tz);
-      this.group.add(truss);
+    const dummy = new THREE.Object3D();
+
+    const trussInst = new THREE.InstancedMesh(new THREE.BoxGeometry(33, 0.28, 0.35), steelMat, 4);
+    const lampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.08, 0.28), lampMat, 12);
+    const pillarInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 9.5, 0.35), steelMat, 8);
+
+    const tzList = [-10, -4, 2, 8];
+    let lampIdx = 0;
+    let pillarIdx = 0;
+    tzList.forEach((tz, i) => {
+      dummy.position.set(0, 9.1, tz);
+      dummy.updateMatrix();
+      trussInst.setMatrixAt(i, dummy.matrix);
 
       for (const lx of [-10, 0, 10]) {
-        const fixture = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.28), lampMat);
-        fixture.position.set(lx, 8.9, tz);
-        this.group.add(fixture);
+        dummy.position.set(lx, 8.9, tz);
+        dummy.updateMatrix();
+        lampInst.setMatrixAt(lampIdx++, dummy.matrix);
       }
-    }
-    for (const px of [-16.3, 16.3]) {
-      for (const pz of [-10, -4, 2, 8]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 9.5, 0.35), steelMat);
-        pillar.position.set(px, 4.75, pz);
-        this.group.add(pillar);
+      for (const px of [-16.3, 16.3]) {
+        dummy.position.set(px, 4.75, tz);
+        dummy.updateMatrix();
+        pillarInst.setMatrixAt(pillarIdx++, dummy.matrix);
       }
-    }
+    });
+    this.group.add(trussInst, lampInst, pillarInst);
 
     // Yellow Workshop Safety Bay Lines on Floor
     const hazardMat = new THREE.MeshBasicMaterial({ color: 0xd97706 });
@@ -431,15 +446,23 @@ export class GarageMode implements AppMode {
     dynoDeck.position.set(0, 1.03, -6.2);
     this.group.add(dynoDeck);
 
-    for (const [px, pz] of [[-1.9, -7.1], [1.9, -7.1], [-1.9, -5.3], [1.9, -5.3]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.92, 16), steelMat);
-      leg.position.set(px, 0.46, pz);
-      this.group.add(leg);
-    }
+    const dynoLegInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.19, 0.92, 12), steelMat, 4);
+    [[-1.9, -7.1], [1.9, -7.1], [-1.9, -5.3], [1.9, -5.3]].forEach(([px, pz], i) => {
+      dummy.position.set(px, 0.46, pz);
+      dummy.updateMatrix();
+      dynoLegInst.setMatrixAt(i, dummy.matrix);
+    });
+    this.group.add(dynoLegInst);
+    this.addCollider(0, -6.2, 2.9, 1.65);
 
-    // 4 Raised Side Workshop Platforms (well separated at x = ±11.8, z = +1.0 and -6.6)
-    for (const stand of this.stands.filter((s) => s.id.startsWith('side-'))) {
+    // 4 Raised Side Workshop Platforms + Instanced Support Legs
+    const sideStands = this.stands.filter((s) => s.id.startsWith('side-'));
+    const legInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.1, 0.71, 10), steelMat, sideStands.length * 4);
+    let legIdx = 0;
+
+    for (const stand of sideStands) {
       const [sx, sy, sz] = stand.pos;
+      this.addCollider(sx, sz, 1.75, 2.25);
       const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 4.4), steelMat);
       deck.position.set(sx, sy - 0.08, sz);
       deck.rotation.y = stand.rotY * 0.2;
@@ -447,26 +470,29 @@ export class GarageMode implements AppMode {
       const edge = new THREE.Mesh(new THREE.BoxGeometry(3.44, 0.025, 4.44), trimMat);
       edge.position.set(sx, sy - 0.01, sz);
       edge.rotation.y = stand.rotY * 0.2;
+      this.group.add(deck, edge);
 
       for (const lx of [-1.4, 1.4]) {
         for (const lz of [-1.8, 1.8]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, sy - 0.14, 12), steelMat);
-          post.position.set(sx + lx, (sy - 0.14) * 0.5, sz + lz);
-          this.group.add(post);
+          dummy.position.set(sx + lx, (sy - 0.14) * 0.5, sz + lz);
+          dummy.updateMatrix();
+          legInst.setMatrixAt(legIdx++, dummy.matrix);
         }
       }
-      this.group.add(deck, edge);
     }
+    this.group.add(legInst);
 
-    // Olive-Green Mechanic Lockers along Back Wall
+    // Olive-Green Mechanic Lockers (1 InstancedMesh)
     const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3f4f3c, roughness: 0.65, metalness: 0.3 });
+    const lockerInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.85, 2.5, 0.65), lockerMat, 6);
     for (let i = 0; i < 6; i++) {
-      const locker = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.5, 0.65), lockerMat);
-      locker.position.set(-2.2 + i * 0.9, 1.25, -11.9);
-      this.group.add(locker);
+      dummy.position.set(-2.2 + i * 0.9, 1.25, -11.9);
+      dummy.updateMatrix();
+      lockerInst.setMatrixAt(i, dummy.matrix);
     }
+    this.group.add(lockerInst);
 
-    // Red Tool Chests, Workbenches & Dyno Console
+    // Red Tool Chests (1 InstancedMesh)
     const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42, metalness: 0.4 });
     const chestPositions: [number, number, number][] = [
       [-1.5, 0.5, -3.5], [1.5, 0.5, -3.5],
@@ -474,44 +500,62 @@ export class GarageMode implements AppMode {
       [-7.5, 0.5, -11.6], [-8.8, 0.5, -11.6],
       [-15.6, 0.5, -3.0], [15.6, 0.5, -3.0],
     ];
-    for (const [cx, cy, cz] of chestPositions) {
-      const chest = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.68), redMat);
-      chest.position.set(cx, cy, cz);
-      this.group.add(chest);
+    const chestInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.15, 1.0, 0.68), redMat, chestPositions.length);
+    chestPositions.forEach(([cx, cy, cz], i) => {
+      dummy.position.set(cx, cy, cz);
+      dummy.updateMatrix();
+      chestInst.setMatrixAt(i, dummy.matrix);
+      this.addCollider(cx, cz, 0.58, 0.35);
+    });
+    this.group.add(chestInst);
+
+    // Floor stand colliders (Front Left & Front Right vehicles)
+    for (const stand of this.stands.filter((s) => !s.elevated)) {
+      this.addCollider(stand.pos[0], stand.pos[2], 1.45, 2.35);
     }
 
-    // Stacked Oil Drums
+    // Stacked Oil Drums (1 InstancedMesh)
+    const drumInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.32, 0.9, 14), redMat, 8);
+    let drumIdx = 0;
     for (const [dx, dz] of [[-14.8, -10.8], [-13.9, -10.8], [14.8, -10.8], [13.9, -10.8]]) {
       for (let h = 0; h < 2; h++) {
-        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.9, 18), redMat);
-        drum.position.set(dx, 0.45 + h * 0.9, dz);
-        this.group.add(drum);
+        dummy.position.set(dx, 0.45 + h * 0.9, dz);
+        dummy.updateMatrix();
+        drumInst.setMatrixAt(drumIdx++, dummy.matrix);
       }
     }
+    this.group.add(drumInst);
 
-    // Tire Stacks (Michelin/Toyo spare slicks in corners & beside lifts)
+    // Tire Stacks (1 InstancedMesh for all 20 tires)
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.85 });
     const tireStacks: [number, number, number][] = [
       [-15.2, -7.8, 4], [-15.2, 4.8, 3],
       [15.2, -7.8, 4], [15.2, 4.8, 3],
       [-5.6, -11.2, 3], [9.2, -11.2, 3],
     ];
+    const tireInst = new THREE.InstancedMesh(new THREE.TorusGeometry(0.33, 0.12, 10, 18), tireMat, 20);
+    let tireIdx = 0;
+    dummy.rotation.set(Math.PI / 2, 0, 0);
     for (const [tx, tz, count] of tireStacks) {
       for (let t = 0; t < count; t++) {
-        const tire = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.12, 12, 24), tireMat);
-        tire.rotation.x = Math.PI / 2;
-        tire.position.set(tx, 0.12 + t * 0.24, tz);
-        this.group.add(tire);
+        dummy.position.set(tx, 0.12 + t * 0.24, tz);
+        dummy.updateMatrix();
+        tireInst.setMatrixAt(tireIdx++, dummy.matrix);
       }
     }
+    dummy.rotation.set(0, 0, 0);
+    this.group.add(tireInst);
 
-    // Blue NOS Nitrous Oxide Bottles next to Dyno & Front Cars
+    // Blue NOS Nitrous Oxide Bottles (1 InstancedMesh)
     const nosMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.75, roughness: 0.2 });
-    for (const [nx, nz] of [[-2.6, -4.0], [-2.9, -4.0], [2.6, -4.0], [-7.2, 2.8], [7.2, 2.8]]) {
-      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.65, 16), nosMat);
-      bottle.position.set(nx, 0.325, nz);
-      this.group.add(bottle);
-    }
+    const nosSpots: [number, number][] = [[-2.6, -4.0], [-2.9, -4.0], [2.6, -4.0], [-7.2, 2.8], [7.2, 2.8]];
+    const nosInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, 0.65, 12), nosMat, nosSpots.length);
+    nosSpots.forEach(([nx, nz], i) => {
+      dummy.position.set(nx, 0.325, nz);
+      dummy.updateMatrix();
+      nosInst.setMatrixAt(i, dummy.matrix);
+    });
+    this.group.add(nosInst);
 
     // Dyno Laptops
     const screenMat = new THREE.MeshBasicMaterial({ map: createDynoScreenTexture() });
@@ -556,7 +600,8 @@ export class GarageMode implements AppMode {
 
     if (built.underglow) {
       built.underglow.mesh.visible = this.underglowOn;
-      built.underglow.light.intensity = this.underglowOn ? 6 : 0;
+      // Keep additive floor glow without extra dynamic PointLight shader overhead
+      built.underglow.light.intensity = 0;
     }
 
     this.group.add(built.root);
@@ -571,7 +616,9 @@ export class GarageMode implements AppMode {
   }
 
   private enterInspect(v: ActiveStandVehicle): void {
-    if (document.pointerLockElement) {
+    const canvas = this.ctxRef.renderer.domElement;
+    this.wasFpsLockedBeforeInspect = document.pointerLockElement === canvas;
+    if (this.wasFpsLockedBeforeInspect) {
       document.exitPointerLock?.();
     }
     this.inspected = v;
@@ -582,8 +629,13 @@ export class GarageMode implements AppMode {
   }
 
   private exitInspect(): void {
+    const restoreFps = this.wasFpsLockedBeforeInspect;
+    this.wasFpsLockedBeforeInspect = false;
     this.inspected = null;
     this.renderHud();
+    if (restoreFps) {
+      this.ctxRef.renderer.domElement.requestPointerLock?.();
+    }
   }
 
   private renderHud(): void {
@@ -723,9 +775,19 @@ export class GarageMode implements AppMode {
 
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(dt * 5.6);
-      this.walkPos.add(move);
-      this.walkPos.x = THREE.MathUtils.clamp(this.walkPos.x, -15.0, 15.0);
-      this.walkPos.z = THREE.MathUtils.clamp(this.walkPos.z, -11.0, 12.0);
+
+      // Axis-separated AABB collision for smooth sliding along cars & platforms
+      const nextX = THREE.MathUtils.clamp(this.walkPos.x + move.x, -15.0, 15.0);
+      const hitX = this.colliders.some(
+        (c) => nextX > c.minX && nextX < c.maxX && this.walkPos.z > c.minZ && this.walkPos.z < c.maxZ
+      );
+      if (!hitX) this.walkPos.x = nextX;
+
+      const nextZ = THREE.MathUtils.clamp(this.walkPos.z + move.z, -11.0, 12.0);
+      const hitZ = this.colliders.some(
+        (c) => this.walkPos.x > c.minX && this.walkPos.x < c.maxX && nextZ > c.minZ && nextZ < c.maxZ
+      );
+      if (!hitZ) this.walkPos.z = nextZ;
     }
 
     ctx.camera.position.lerp(this.walkPos, Math.min(1, dt * 10));
