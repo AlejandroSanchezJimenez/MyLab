@@ -19,11 +19,11 @@ export class AudioSynth implements AudioController {
 
   // Garage MP3 Playlist (files placed in public/music/)
   private garagePlaylist = [
-    { title: 'TOKYO DRIFT — TERIYAKI BOYZ', src: '/music/tokyo-drift.mp3' },
-    { title: 'SIX DAYS — DJ SHADOW', src: '/music/six-days.mp3' },
-    { title: 'DANZA KUDURO — DON OMAR', src: '/music/danza-kuduro.mp3' },
-    { title: 'DESABAFO — MARCELO D2', src: '/music/desabafo.mp3' },
-    { title: 'VIRTUAL DIVA — DON OMAR', src: '/music/virtual-diva.mp3' },
+    { title: 'TOKYO DRIFT — TERIYAKI BOYZ', src: './music/tokyo-drift.mp3' },
+    { title: 'SIX DAYS — DJ SHADOW', src: './music/six-days.mp3' },
+    { title: 'DANZA KUDURO — DON OMAR', src: './music/danza-kuduro.mp3' },
+    { title: 'DESABAFO — MARCELO D2', src: './music/desabafo.mp3' },
+    { title: 'VIRTUAL DIVA — DON OMAR', src: './music/virtual-diva.mp3' },
   ];
   private garageAudio: HTMLAudioElement | null = null;
   private garageTrackIdx = 0;
