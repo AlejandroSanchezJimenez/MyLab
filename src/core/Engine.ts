@@ -186,7 +186,11 @@ export class Engine {
       this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
     });
-    window.addEventListener('pointerdown', () => {
+    window.addEventListener('pointerdown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, select, input, option, a, .moto-panel, .garage-panel, .realms-switcher, .hud-topbar')) {
+        return;
+      }
       this.pointerPressed = true;
       this.context.pointerPressed = true;
     });

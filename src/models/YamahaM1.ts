@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MOTOGP_RIDERS, RiderLivery } from '../data/riders';
 
 export interface YamahaM1Parts {
   root: THREE.Group;
@@ -113,19 +114,84 @@ function createLoftedGeometry(
 }
 
 /**
- * High-res procedural livery texture for the Monster Energy Yamaha YZR-M1 #20.
+ * High-res procedural livery texture for any MotoGP rider livery.
  */
-function createFairingLiveryTexture(): THREE.CanvasTexture {
+function createFairingLiveryTexture(livery: RiderLivery): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0d1016';
+  if (livery.isRepsol) {
+    // Crisp White mid-fairing base
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Repsol Orange upper fairing & nose
+    ctx.fillStyle = '#ff7300';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(1024, 0);
+    ctx.lineTo(1024, 240);
+    ctx.lineTo(540, 220);
+    ctx.lineTo(0, 290);
+    ctx.closePath();
+    ctx.fill();
+
+    // Iconic Vibrant Red lower-mid sweep
+    ctx.fillStyle = '#e61919';
+    ctx.beginPath();
+    ctx.moveTo(220, 770);
+    ctx.lineTo(780, 440);
+    ctx.lineTo(1024, 490);
+    ctx.lineTo(1024, 790);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dark Navy Belly Pan + Orange tip
+    ctx.fillStyle = '#0c1844';
+    ctx.fillRect(0, 780, 1024, 244);
+    ctx.fillStyle = '#ff7300';
+    ctx.fillRect(720, 820, 304, 204);
+
+    // Diagonal bold black REPSOL across white fairing
+    ctx.save();
+    ctx.translate(490, 485);
+    ctx.rotate(-0.36);
+    ctx.fillStyle = '#111827';
+    ctx.font = '900 94px Orbitron, Arial Black, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('REPSOL', 0, 0);
+    ctx.restore();
+
+    // HRC & HONDA & Red Bull / One HEART.
+    ctx.fillStyle = '#0c1844';
+    ctx.font = '900 32px Orbitron, Arial Black, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HRC', 845, 310);
+
+    ctx.fillStyle = '#111827';
+    ctx.font = '900 28px Orbitron, Arial Black, sans-serif';
+    ctx.fillText('HONDA', 460, 748);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 26px Orbitron, Arial Black, sans-serif';
+    ctx.fillText('One HEART.', 460, 845);
+    ctx.fillStyle = '#ff1e38';
+    ctx.font = '900 44px Orbitron, Arial Black, sans-serif';
+    ctx.fillText('Red Bull', 460, 910);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  ctx.fillStyle = livery.baseColor;
   ctx.fillRect(0, 0, 1024, 1024);
 
   // Subtle horizontal tech lines
-  ctx.strokeStyle = 'rgba(0, 102, 255, 0.22)';
+  ctx.strokeStyle = livery.accentColor + '33';
   ctx.lineWidth = 3;
   for (let y = 260; y < 740; y += 28) {
     ctx.beginPath();
@@ -134,12 +200,8 @@ function createFairingLiveryTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Yamaha Racing Blue Upper Fairing
-  const blueGrad = ctx.createLinearGradient(0, 0, 1024, 260);
-  blueGrad.addColorStop(0, '#0042d6');
-  blueGrad.addColorStop(0.6, '#0050eb');
-  blueGrad.addColorStop(1, '#0034b8');
-  ctx.fillStyle = blueGrad;
+  // Primary Upper Fairing
+  ctx.fillStyle = livery.primaryColor;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(1024, 0);
@@ -150,8 +212,8 @@ function createFairingLiveryTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  // Yamaha Racing Blue Belly Pan
-  ctx.fillStyle = '#003ed0';
+  // Secondary Belly Pan
+  ctx.fillStyle = livery.secondaryColor;
   ctx.beginPath();
   ctx.moveTo(0, 820);
   ctx.lineTo(160, 770);
@@ -162,54 +224,115 @@ function createFairingLiveryTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  // Monster Energy 3-Claw 'M'
-  ctx.save();
-  ctx.translate(520, 465);
-  ctx.fillStyle = '#76ff03';
-  const drawClaw = (ox: number, h: number, tilt: number) => {
+  // Monster Claws (Yamaha) or Racing Diagonal Slash (Ducati/Honda/Aprilia)
+  if (livery.hasMonsterClaws) {
     ctx.save();
-    ctx.translate(ox, 0);
-    ctx.rotate(tilt);
+    ctx.translate(520, 465);
+    ctx.fillStyle = livery.accentColor;
+    const drawClaw = (ox: number, h: number, tilt: number) => {
+      ctx.save();
+      ctx.translate(ox, 0);
+      ctx.rotate(tilt);
+      ctx.beginPath();
+      ctx.moveTo(-20, -h * 0.52);
+      ctx.lineTo(18, -h * 0.48);
+      ctx.quadraticCurveTo(8, 0, 12, h * 0.5);
+      ctx.lineTo(-10, h * 0.52);
+      ctx.quadraticCurveTo(-8, 0, -14, -h * 0.36);
+      ctx.lineTo(-30, -h * 0.44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+    drawClaw(-64, 240, -0.05);
+    drawClaw(0, 265, 0.0);
+    drawClaw(64, 235, 0.05);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = livery.accentColor;
     ctx.beginPath();
-    ctx.moveTo(-20, -h * 0.52);
-    ctx.lineTo(18, -h * 0.48);
-    ctx.quadraticCurveTo(8, 0, 12, h * 0.5);
-    ctx.lineTo(-10, h * 0.52);
-    ctx.quadraticCurveTo(-8, 0, -14, -h * 0.36);
-    ctx.lineTo(-30, -h * 0.44);
+    ctx.moveTo(260, 560);
+    ctx.lineTo(740, 330);
+    ctx.lineTo(780, 395);
+    ctx.lineTo(300, 625);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
-  };
-  drawClaw(-64, 240, -0.05);
-  drawClaw(0, 265, 0.0);
-  drawClaw(64, 235, 0.05);
-  ctx.restore();
+  }
 
-  // MONSTER ENERGY text
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 42px Orbitron, Arial Black, sans-serif';
+  // Main Sponsor text
+  ctx.fillStyle = livery.baseColor === '#f8fafc' ? '#0f1c4d' : '#ffffff';
+  ctx.font = '900 44px Orbitron, Arial Black, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('MONSTER', 520, 665);
-  ctx.fillStyle = '#76ff03';
-  ctx.font = '700 20px Orbitron, Arial, sans-serif';
-  ctx.fillText('E N E R G Y', 520, 696);
+  ctx.fillText(livery.sponsorMain, 520, 665);
+  ctx.fillStyle = livery.accentColor;
+  ctx.font = '800 22px Orbitron, Arial, sans-serif';
+  ctx.fillText(`#${livery.number}  ${livery.brandText}`, 520, 698);
 
-  // ENEOS & YAMALUBE on belly pan
+  // Belly pan sponsor
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 36px Orbitron, Arial Black, sans-serif';
-  ctx.fillText('ENEOS', 440, 885);
+  ctx.font = '900 34px Orbitron, Arial Black, sans-serif';
+  ctx.fillText(livery.sponsorSub, 480, 885);
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(610, 835, 195, 42);
-  ctx.fillStyle = '#0038cc';
-  ctx.font = '900 24px Orbitron, Arial Black, sans-serif';
-  ctx.fillText('YAMALUBE', 707, 864);
-
-  // YAMAHA on upper fairing
+  // Upper fairing brand
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 32px Orbitron, Arial Black, sans-serif';
-  ctx.fillText('YAMAHA', 220, 145);
+  ctx.fillText(livery.brandText, 220, 145);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createNumberPlateTexture(livery: RiderLivery): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  if (livery.isRepsol) {
+    // Red nose number field with White top REPSOL banner & Orange sides
+    ctx.fillStyle = '#e61919';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 512, 138);
+    ctx.fillStyle = '#ff7300';
+    ctx.fillRect(0, 0, 62, 512);
+    ctx.fillRect(450, 0, 62, 512);
+
+    ctx.fillStyle = '#111827';
+    ctx.font = '900 40px Orbitron, Arial Black, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('REPSOL', 256, 98);
+  } else {
+    ctx.fillStyle = livery.baseColor === '#f8fafc' ? '#101828' : livery.baseColor;
+    ctx.fillRect(0, 0, 512, 512);
+
+    ctx.fillStyle = livery.primaryColor;
+    ctx.fillRect(0, 0, 76, 512);
+    ctx.fillRect(436, 0, 76, 512);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 32px Orbitron, Arial Black, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(livery.sponsorSub, 256, 118);
+  }
+
+  ctx.save();
+  ctx.translate(256, 265);
+  ctx.transform(1, 0, -0.15, 1, 0, 0);
+  ctx.font = '900 205px Orbitron, Arial Black, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 18;
+  ctx.strokeStyle = livery.numberStroke;
+  ctx.strokeText(livery.number, 0, 0);
+  ctx.fillStyle = livery.numberColor;
+  ctx.fillText(livery.number, 0, 0);
+  ctx.restore();
+
+  ctx.fillStyle = livery.accentColor;
+  ctx.font = '800 26px Orbitron, Arial, sans-serif';
+  ctx.fillText(livery.sponsorMain, 256, 405);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -218,18 +341,17 @@ function createFairingLiveryTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Tail cowl livery texture with MONSTER ENERGY on both sides.
+ * Tail cowl livery texture with rider number & brand on both sides.
  */
-function createTailLiveryTexture(): THREE.CanvasTexture {
+function createTailLiveryTexture(livery: RiderLivery): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0d1016';
+  ctx.fillStyle = livery.baseColor === '#f8fafc' ? '#0f1c4d' : livery.baseColor;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Diagonal white & Yamaha blue slash on tail
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.moveTo(140, 512);
@@ -239,7 +361,7 @@ function createTailLiveryTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#0042d6';
+  ctx.fillStyle = livery.primaryColor;
   ctx.beginPath();
   ctx.moveTo(220, 512);
   ctx.lineTo(360, 260);
@@ -251,54 +373,14 @@ function createTailLiveryTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 32px Orbitron, Arial Black, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('MONSTER', 210, 175);
-  ctx.fillStyle = '#76ff03';
-  ctx.font = '700 18px Orbitron, Arial, sans-serif';
-  ctx.fillText('E N E R G Y', 210, 202);
+  ctx.fillText(livery.sponsorMain, 210, 175);
+  ctx.fillStyle = livery.accentColor;
+  ctx.font = '900 26px Orbitron, Arial, sans-serif';
+  ctx.fillText(`#${livery.number}`, 210, 210);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return tex;
-}
-
-function createNumber20Texture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#0b0e14';
-  ctx.fillRect(0, 0, 512, 512);
-
-  ctx.fillStyle = '#0042d6';
-  ctx.fillRect(0, 0, 76, 512);
-  ctx.fillRect(436, 0, 76, 512);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 32px Orbitron, Arial Black, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('ENEOS', 256, 118);
-
-  ctx.save();
-  ctx.translate(256, 265);
-  ctx.transform(1, 0, -0.15, 1, 0, 0);
-  ctx.font = '900 205px Orbitron, Arial Black, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 18;
-  ctx.strokeStyle = '#ffffff';
-  ctx.strokeText('20', 0, 0);
-  ctx.fillStyle = '#ff1834';
-  ctx.fillText('20', 0, 0);
-  ctx.restore();
-
-  ctx.fillStyle = '#76ff03';
-  ctx.font = '800 26px Orbitron, Arial, sans-serif';
-  ctx.fillText('MONSTER', 256, 405);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
   return tex;
 }
 
@@ -391,15 +473,15 @@ function buildWheel(
 }
 
 /**
- * Builds Fabio Quartararo's Monster Energy Yamaha YZR-M1 #20.
+ * Builds a MotoGP prototype bike with the specified rider's livery & race number.
  * Forward: +Z, Up: +Y.
  */
-export function buildYamahaM1(): YamahaM1Parts {
+export function buildYamahaM1(livery: RiderLivery = MOTOGP_RIDERS[0]): YamahaM1Parts {
   const root = new THREE.Group();
 
-  const liveryTex = createFairingLiveryTexture();
-  const tailTex = createTailLiveryTexture();
-  const number20Tex = createNumber20Texture();
+  const liveryTex = createFairingLiveryTexture(livery);
+  const tailTex = createTailLiveryTexture(livery);
+  const number20Tex = createNumberPlateTexture(livery);
   const carbonTex = createCarbonTexture();
 
   // Satin-gloss racing finish without blinding bloom hotspots
@@ -412,7 +494,7 @@ export function buildYamahaM1(): YamahaM1Parts {
   });
 
   const yamahaBlueMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0042d6,
+    color: new THREE.Color(livery.primaryColor),
     metalness: 0.3,
     roughness: 0.34,
     clearcoat: 0.38,
@@ -448,9 +530,9 @@ export function buildYamahaM1(): YamahaM1Parts {
   });
 
   const darkFrameMat = new THREE.MeshStandardMaterial({
-    color: 0x1b1f27,
-    metalness: 0.72,
-    roughness: 0.36,
+    color: new THREE.Color(livery.frameColor ?? '#1b1f27'),
+    metalness: 0.78,
+    roughness: 0.30,
   });
 
   const tireMat = new THREE.MeshStandardMaterial({
@@ -460,8 +542,8 @@ export function buildYamahaM1(): YamahaM1Parts {
   });
 
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x12161e,
-    metalness: 0.65,
+    color: new THREE.Color(livery.rimColor ?? '#12161e'),
+    metalness: 0.55,
     roughness: 0.28,
   });
 

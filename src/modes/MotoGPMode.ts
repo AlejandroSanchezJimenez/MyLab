@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AppMode, EngineContext } from '../core/types';
 import { buildYamahaM1, YamahaM1Parts } from '../models/YamahaM1';
 import { buildCircuit, BuiltCircuit, MOTOGP_CIRCUITS } from '../data/circuits';
+import { MOTOGP_RIDERS, RiderLivery } from '../data/riders';
 
 type CamView = 'aero' | 'front' | 'side' | 'tail';
 
@@ -34,6 +35,7 @@ export class MotoGPMode implements AppMode {
   private floorGrid!: THREE.GridHelper;
 
   private circuit: BuiltCircuit = buildCircuit(MOTOGP_CIRCUITS[0]);
+  private rider: RiderLivery = MOTOGP_RIDERS[0];
 
   // Simulation state
   private speed = 0; // km/h (starts stopped!)
@@ -137,6 +139,29 @@ export class MotoGPMode implements AppMode {
     }
   }
 
+  private selectRider(riderId: string): void {
+    const next = MOTOGP_RIDERS.find((r) => r.id === riderId) ?? MOTOGP_RIDERS[0];
+    this.rider = next;
+
+    // Dispose old bike meshes/materials and mount the new rider livery
+    this.group.remove(this.bike.root);
+    this.bike.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+
+    this.bike = buildYamahaM1(this.rider);
+    this.group.add(this.bike.root);
+
+    const tagEl = document.getElementById('moto-rider-tag');
+    if (tagEl) {
+      tagEl.textContent = `${this.rider.bikeName} // #${this.rider.number} ${this.rider.name}`;
+    }
+  }
+
   public init(ctx: EngineContext): void {
     this.loadBestLapForCircuit(this.circuit.def.id);
     this.lastLapMs = null;
@@ -172,7 +197,7 @@ export class MotoGPMode implements AppMode {
     redRim.position.set(2.5, 1.0, -4.0);
     this.group.add(ambient, keyLight, blueRim, redRim);
 
-    this.bike = buildYamahaM1();
+    this.bike = buildYamahaM1(this.rider);
     this.group.add(this.bike.root);
     this.resetSession();
 
@@ -221,10 +246,26 @@ export class MotoGPMode implements AppMode {
       (c) => `<option value="${c.id}" ${c.id === this.circuit.def.id ? 'selected' : ''}>${c.name} (${c.country}) · ${(c.lengthMeters / 1000).toFixed(2)} KM</option>`
     ).join('');
 
+    const teams = Array.from(new Set(MOTOGP_RIDERS.map((r) => r.team)));
+    const riderOptions = teams
+      .map((team) => {
+        const opts = MOTOGP_RIDERS.filter((r) => r.team === team)
+          .map(
+            (r) =>
+              `<option value="${r.id}" ${r.id === this.rider.id ? 'selected' : ''}>#${r.number} ${r.name} · ${r.bikeName}</option>`
+          )
+          .join('');
+        return `<optgroup label="${team}">${opts}</optgroup>`;
+      })
+      .join('');
+
     ctx.hudContainer.innerHTML = `
       <div class="moto-hud">
         <div class="moto-panel moto-left">
-          <div class="panel-tag">YAMAHA YZR-M1 // #20 QUARTARARO</div>
+          <div class="panel-tag" id="moto-rider-tag">${this.rider.bikeName} // #${this.rider.number} ${this.rider.name}</div>
+          <select id="rider-select" class="circuit-select" aria-label="Select rider">
+            ${riderOptions}
+          </select>
           <div class="moto-speed-row">
             <span class="moto-speed" id="moto-speed">0</span>
             <span class="moto-unit">KM/H</span>
@@ -248,12 +289,12 @@ export class MotoGPMode implements AppMode {
             <button class="cam-btn" data-cam="tail" type="button">TAIL / EXHAUST</button>
           </div>
           <div class="moto-controls-hint">
-            <span>CLICK/SPACE</span> GAS &nbsp;|&nbsp; <span>R-CLICK/S</span> FRENO &nbsp;|&nbsp; <span>MOUSE X</span> INCLINAR &nbsp;|&nbsp; <span>R</span> REINICIAR
+            <span>CLICK/SPACE</span> THROTTLE &nbsp;|&nbsp; <span>R-CLICK/S</span> BRAKE &nbsp;|&nbsp; <span>MOUSE X</span> LEAN &nbsp;|&nbsp; <span>R</span> RESTART
           </div>
         </div>
 
         <div class="moto-top-assist" id="moto-top-assist">
-          <div class="assist-dir" id="assist-dir">RECTA // FULL GAS</div>
+          <div class="assist-dir" id="assist-dir">STRAIGHT // FULL THROTTLE</div>
           <div class="assist-grip-wrap">
             <span class="assist-grip-label">TYRE GRIP <strong id="assist-grip-val">0%</strong></span>
             <div class="assist-grip-bar"><div class="assist-grip-fill" id="assist-grip-fill"></div></div>
@@ -264,7 +305,7 @@ export class MotoGPMode implements AppMode {
 
         <div class="moto-panel moto-right">
           <div class="panel-tag">CIRCUIT TELEMETRY // CHAMPIONSHIP</div>
-          <select id="circuit-select" class="circuit-select" aria-label="Seleccionar circuito">
+          <select id="circuit-select" class="circuit-select" aria-label="Select circuit">
             ${circuitOptions}
           </select>
           <div class="lap-times-row">
@@ -293,6 +334,17 @@ export class MotoGPMode implements AppMode {
         ctx.audio.playClick();
         this.selectCircuit(circuitSelect.value);
         circuitSelect.blur();
+      });
+    }
+
+    const riderSelect = document.getElementById('rider-select') as HTMLSelectElement | null;
+    if (riderSelect) {
+      riderSelect.addEventListener('pointerdown', (e) => e.stopPropagation());
+      riderSelect.addEventListener('mousedown', (e) => e.stopPropagation());
+      riderSelect.addEventListener('change', () => {
+        ctx.audio.playClick();
+        this.selectRider(riderSelect.value);
+        riderSelect.blur();
       });
     }
 
@@ -545,19 +597,19 @@ export class MotoGPMode implements AppMode {
 
     if (assistDirEl) {
       if (this.crashed) {
-        assistDirEl.textContent = 'CRASH // PULSA [R]';
+        assistDirEl.textContent = 'CRASH // PRESS [R]';
         assistDirEl.className = 'assist-dir danger';
       } else if (absCurv >= 0.008) {
         const overSpeed = this.speed > cornerMaxSpeed * 1.05;
-        const dirText = currSample.curvature > 0 ? '◀ RATÓN IZQ' : 'RATÓN DER ▶';
-        assistDirEl.textContent = overSpeed ? `${dirText} · ¡FRENA!` : `${dirText} · ${Math.round(cornerMaxSpeed)} KM/H`;
+        const dirText = currSample.curvature > 0 ? '◀ LEAN LEFT' : 'LEAN RIGHT ▶';
+        assistDirEl.textContent = overSpeed ? `${dirText} · BRAKE!` : `${dirText} · ${Math.round(cornerMaxSpeed)} KM/H`;
         assistDirEl.className = overSpeed ? 'assist-dir danger' : 'assist-dir turn';
       } else if (aheadCurv >= 0.008) {
-        const nextText = aheadSample.curvature > 0 ? 'PRÓXIMA: ◀ IZQ' : 'PRÓXIMA: DER ▶';
+        const nextText = aheadSample.curvature > 0 ? 'NEXT: ◀ LEFT' : 'NEXT: RIGHT ▶';
         assistDirEl.textContent = `${nextText} · ${Math.round(displayLimit)} KM/H`;
         assistDirEl.className = 'assist-dir warn';
       } else {
-        assistDirEl.textContent = 'RECTA // FULL GAS';
+        assistDirEl.textContent = 'STRAIGHT // FULL THROTTLE';
         assistDirEl.className = 'assist-dir';
       }
     }
@@ -582,7 +634,7 @@ export class MotoGPMode implements AppMode {
       if (this.crashed) {
         bannerEl.classList.remove('hidden', 'record');
         bannerEl.classList.add('crash');
-        bannerEl.textContent = 'CRASH // LOWSIDE — PULSA [R] PARA REINICIAR';
+        bannerEl.textContent = 'CRASH // LOWSIDE — PRESS [R] TO RESTART';
       } else if (this.lapBannerTimer > 0) {
         bannerEl.classList.remove('hidden', 'crash');
         bannerEl.classList.add('record');
