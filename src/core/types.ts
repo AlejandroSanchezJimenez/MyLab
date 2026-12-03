@@ -30,6 +30,11 @@ export interface AudioController {
   playClick: () => void;
   playTransition: () => void;
   playCrash: () => void;
+  playQuickhack: (kind: 'short-circuit' | 'overheat' | 'cyberpsychosis' | 'blackwall' | 'vault-unlock' | 'sandevistan') => void;
+  playGwentSfx: (kind: 'card' | 'horn' | 'weather' | 'scorch' | 'pass' | 'win' | 'lose') => void;
+  playRdrSfx: (kind: 'shot' | 'drink') => void;
+  playYakuzaSfx: (kind: 'hit' | 'skill' | 'hurt' | 'win') => void;
+  playDrunkMusic: (active: boolean) => void;
   setMotoEngine: (active: boolean, speedNorm?: number, rpmNorm?: number) => void;
   setRealmAmbience: (realm: 'none' | 'cyberpunk' | 'witcher' | 'rdr2') => void;
   setGarageMusic: (active: boolean) => void;
